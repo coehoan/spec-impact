@@ -17,6 +17,10 @@ The unaided baseline also found the primary edit, the unrelated order status, an
 
 For the second run, a daily export was registered in the disposable workspace. Its query selected only active subscription IDs for offline scanners. All six earlier citations still matched. The skill reopened the prior records, discovered the registered job, and identified the new query as another edit site. Eight of eight citations matched. The earlier report remained byte-for-byte identical after saving the update.
 
+## Two Excel editions
+
+An independent agent compared two workbooks with two rules in reversed row order. It matched the rules by ID: R-10 moved without a policy change; R-20 changed from denying cancelled subscriptions to allowing scanning through the last paid day. The Korean internal report cited R-20 at `Access policy!A3:B3` in the original and `Access policy!A2:B2` in the revision, then traced the behavior into the scanner. All four document citations and seven code citations passed verification.
+
 ## A blind comparison with a public change
 
 **Request.** A group that displays option defaults in help should pass that behavior to nested commands unless the child supplies an explicit setting.
