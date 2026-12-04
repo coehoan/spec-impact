@@ -1,0 +1,9 @@
+[storefront]
+cart_banner = "cart:shipping_banner"
+checkout = "checkout:place_order"
+receipt = "receipt:shipping_line"
+
+[integrations.marketplace_shipping_preview]
+publisher = "marketplace:send_cart_preview"
+topic = "cart.preview"
+consumer = "external marketplace shipping widget"

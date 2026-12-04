@@ -25,7 +25,7 @@ The agent interprets the requested behavior, identifies relationships between co
 ## Assessing impact
 
 1. If the project has previous records, read its architecture notes and any reports relevant to the request. Check the current entry points, build and deployment configuration, routes, and worker or batch registrations. Use framework conventions to decide where to look first.
-2. Describe the change in terms of observable behavior. For example, allowing access through the end of a paid term after cancellation means that stopping the next charge and revoking current access happen at different times. Identify any interpretation for which evidence is incomplete.
+2. Describe the change in terms of observable behavior. If a store lowers its free standard shipping threshold from KRW 50,000 to KRW 30,000, a shopper with KRW 40,000 in the cart should see free shipping in the cart and pay no shipping fee at checkout. Identify any interpretation for which evidence is incomplete.
 3. Follow relevant calls, data writes and reads, message publishers and consumers, batch jobs, caches, API responses, and screens. Look for components that independently implement the same business rule. Cite the shared field or table, event binding, call path, or condition that establishes each link.
 4. For each candidate, determine whether it needs a change, already meets the requirement and needs verification, or requires more information. Identify the lines that establish a connection and the lines that may actually need editing.
 5. Write findings as statements for the developer's internal review. For an external dependency, explain what was observed, when it could affect the outcome, and what remains unknown. The user decides how to follow up with partners and how to estimate effort, schedules, or work size.
@@ -36,17 +36,17 @@ The report starts with the repositories examined, their baseline commits or work
 
 For a code citation, the bundled script takes a repository identifier, repository-relative path, one-based line range, and source excerpt. It reads that range from the working tree and compares it with the excerpt. For a document citation, it checks the quoted text at the format-specific locator in the identified source. If the location or quote cannot be confirmed, the agent looks again. If the evidence still cannot be verified, the report records the reason and marks the citation as unverified. A finding can have a verified citation and still describe a conditional impact.
 
-**Example finding (fictional)**
+### Example from a fictional online store
 
 | Item | Finding |
 |---|---|
-| Assessment | Scan authorization needs a change. |
-| Requirement | Revised subscription policy, “Cancellation policy” worksheet, cell D12. Allow access through the end of the paid term. |
-| Code evidence | In `subscription-api`, lines 42–46 of `cancel.ts` record the subscription status. In `scanner-api`, lines 71–75 of `check.ts` read the same status and block scanning before checking the expiry date. |
-| Expected work | Check the paid term when deciding whether to allow a scan. The status write explains how the two features are connected. |
-| Verification | Check scan access immediately after cancellation, just before expiry, and after expiry. |
+| Requested behavior | Lower the free standard shipping threshold from KRW 50,000 to KRW 30,000. |
+| Change required | Checkout calculates the fee from the merchandise subtotal. The cart separately calculates how much more the shopper needs to spend. Updating checkout alone would give a KRW 40,000 order free shipping while the cart still asks the shopper to spend KRW 10,000 more. [Checkout](../../../tests/fixtures/shop/checkout.py#L1-L3) · [Cart banner](../../../tests/fixtures/shop/cart.py#L1-L5) |
+| Verification only | The receipt displays the fee saved at checkout. Check that a new qualifying order shows a zero shipping fee and an old order retains the fee originally charged. [Fee saved](../../../tests/fixtures/shop/checkout.py#L5-L8) · [Fee displayed](../../../tests/fixtures/shop/receipt.py#L1-L5) |
+| Further confirmation required | The store sends a cart subtotal to an external marketplace. The local code does not show how the marketplace calculates the fee it displays. [Preview payload](../../../tests/fixtures/shop/marketplace.py#L1-L2) · [Consumer registration](../../../tests/fixtures/shop/services.toml#L6-L9) |
+| Boundary to test | For carts of KRW 29,999 and KRW 30,000, compare the cart message, checkout fee, and receipt against the new threshold. |
 
-In an actual report, use the full repository-relative path for each file.
+The [shop fixture](../../../tests/fixtures/shop) contains the code for this example. In an actual report, cite the full repository-relative path and line range for each observation.
 
 ## Installation and local records
 

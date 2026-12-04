@@ -15,18 +15,19 @@ $spec-impact What does this change affect?
 You can also start from a single sentence:
 
 ```text
-$spec-impact Customers who cancel should still be able to scan through the last day of their paid term. What needs to change?
+$spec-impact Our shop is lowering the free shipping threshold from ₩50,000 to ₩30,000. What needs to change?
 ```
 
 ### What the report looks like
 
-In the [subscription example](tests/fixtures/subscription), billing records the cancellation and a separate scanner reads the same database row. A report for the request above identifies three different outcomes:
+**A shopper with ₩40,000 in their cart** pays ₩3,000 for shipping today. Under the new rule, shipping is free. Change only the checkout calculation and the shopper pays nothing for shipping while the cart still says “Add 10,000 KRW for free shipping.” [Example shop](tests/fixtures/shop)
 
-| Assessment | Finding | Evidence |
+| Where to look | Assessment | What to check on the ₩40,000 order |
 |---|---|---|
-| Change required | The scanner rejects a cancelled subscription before checking the paid-through date. The access check needs to account for the remaining term. | [Scanner, lines 3–8](tests/fixtures/subscription/scanner/access.py#L3-L8) |
-| Verification only | Billing updates the status and preserves the paid-through date. Verify that it still records the cancellation. | [Billing, lines 3–7](tests/fixtures/subscription/billing/cancel.py#L3-L7) |
-| Further confirmation required | A partner receives the cancellation event. Its implementation is outside the workspace, so the report leaves its access policy open. | [Publisher, line 7](tests/fixtures/subscription/billing/cancel.py#L7) · [Consumer registration, lines 10–12](tests/fixtures/subscription/services.toml#L10-L12) |
+| Checkout | Change required | Lower the threshold applied to the cart subtotal so the shipping charge drops from ₩3,000 to zero. [Fee calculation, lines 2–3](tests/fixtures/shop/checkout.py#L2-L3) |
+| Cart banner | Change required | The banner calculates how much more the shopper needs to spend. Update its separate threshold so it displays “Free shipping.” [Banner, lines 2–5](tests/fixtures/shop/cart.py#L2-L5) |
+| Receipt | Verification only | The receipt displays the shipping fee saved at checkout. Verify that a new order shows zero. [Order write, lines 5–8](tests/fixtures/shop/checkout.py#L5-L8) · [Receipt, lines 2–5](tests/fixtures/shop/receipt.py#L2-L5) |
+| Shipping estimate on an external marketplace | Further confirmation required | The shop sends only the cart subtotal. Confirm how the marketplace calculates the estimate shown to its shoppers. [Outgoing data, lines 1–2](tests/fixtures/shop/marketplace.py#L1-L2) · [Recipient, lines 6–9](tests/fixtures/shop/services.toml#L6-L9) |
 
 The agent explains why each finding matters. A bundled Python helper checks the quoted text at the cited location. A matching quote establishes that the evidence exists there. Whether the investigation found every affected component is a separate question.
 

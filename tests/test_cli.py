@@ -46,9 +46,9 @@ class CommandLineTests(unittest.TestCase):
 
     def test_extract_from_an_external_directory(self):
         note = self.scratch / "note.txt"
-        note.write_text("Retain access through expiry.", encoding="utf-8")
+        note.write_text("Standard shipping is free for orders of KRW 30,000 or more.", encoding="utf-8")
         doc = self.run_cli("extract", note)
-        self.assertEqual(doc["passages"][0]["text"], "Retain access through expiry.")
+        self.assertEqual(doc["passages"][0]["text"], "Standard shipping is free for orders of KRW 30,000 or more.")
 
     def test_save_and_reopen_without_writing_to_the_workspace(self):
         info = self.run_cli("project", self.workspace)

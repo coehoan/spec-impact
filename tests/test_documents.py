@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/spec-impact
 from documents import extract_document, verify_document
 
 
-POLICY = "Allow access through the end of the paid term."
+POLICY = "Standard shipping is free for orders of KRW 50,000 or more."
 
 
 class DocumentEvidenceTests(unittest.TestCase):
@@ -79,10 +79,10 @@ class DocumentEvidenceTests(unittest.TestCase):
         path = self.root / "policy.xlsx"
         workbook = Workbook()
         sheet = workbook.active
-        sheet.title = "Cancellation policy"
+        sheet.title = "Shipping policy"
         sheet["C12"] = "Rule"
         sheet["D12"] = POLICY
-        sheet["D13"] = POLICY.replace("paid", "trial")
+        sheet["D13"] = POLICY.replace("Standard", "Express")
         sheet["XFD1048576"] = "Far corner"
         sheet["A1"].comment = Comment("Omitted cell note", "Reviewer")
         chart_sheet = workbook.create_chartsheet("Charts")
@@ -104,7 +104,7 @@ class DocumentEvidenceTests(unittest.TestCase):
         slide = presentation.slides.add_slide(presentation.slide_layouts[6])
         slide.shapes.add_textbox(0, 0, Inches(4), Inches(1)).text = POLICY
         table = slide.shapes.add_table(1, 1, 0, Inches(1), Inches(4), Inches(1)).table
-        table.cell(0, 0).text = "Cancellation"
+        table.cell(0, 0).text = "Standard shipping"
         group = slide.shapes.add_group_shape()
         group.shapes.add_textbox(0, 0, Inches(4), Inches(1)).text = "Grouped text"
         image = b64decode(
@@ -117,7 +117,7 @@ class DocumentEvidenceTests(unittest.TestCase):
         result = self.check_quote(path, {"slide": 1, "shape": 1})
         self.assertTrue(any("image" in message for message in result["limitations"]))
         self.check_quote(path, {"slide": 1, "group": [3], "shape": 1}, "Grouped text")
-        self.check_quote(path, {"slide": 1, "shape": 2, "row": 1, "column": 1}, "Cancellation")
+        self.check_quote(path, {"slide": 1, "shape": 2, "row": 1, "column": 1}, "Standard shipping")
 
     def test_default_solid_theme_background_has_no_image_warning(self):
         path = self.root / "plain.pptx"
@@ -183,23 +183,23 @@ class DocumentEvidenceTests(unittest.TestCase):
         def write_edition(name, emphasis=False, quote=POLICY):
             path = self.root / name
             document = Document()
-            document.add_heading("Cancellation policy", level=1)
+            document.add_heading("Shipping policy", level=1)
             paragraph = document.add_paragraph()
             paragraph.add_run(quote[:12]).bold = emphasis
             final_run = paragraph.add_run(quote[12:])
             document.add_comment(final_run, text="Omitted reviewer note")
-            document.add_table(rows=1, cols=1).cell(0, 0).text = "Cancellation"
+            document.add_table(rows=1, cols=1).cell(0, 0).text = "Standard shipping"
             document.save(path)
             return path
 
-        heading = {"heading": "Cancellation policy"}
+        heading = {"heading": "Shipping policy"}
         original = write_edition("original.docx")
         layout = write_edition("layout.docx", emphasis=True)
-        revised = write_edition("revised.docx", quote=POLICY.replace("end", "start"))
+        revised = write_edition("revised.docx", quote=POLICY.replace("50,000", "30,000"))
         locator = {**heading, "paragraph": 2}
         before = self.check_quote(original, locator)
         after = self.check_quote(layout, locator)
-        self.check_quote(original, {**heading, "table": 1, "row": 1, "column": 1}, "Cancellation")
+        self.check_quote(original, {**heading, "table": 1, "row": 1, "column": 1}, "Standard shipping")
         self.assertNotEqual(before["sha256"], after["sha256"])
         self.assertEqual(before["passages"], after["passages"])
         self.assertTrue(any("comments" in message for message in before["limitations"]))
@@ -210,7 +210,7 @@ class DocumentEvidenceTests(unittest.TestCase):
 
     def test_meeting_note_and_unreadable_sources(self):
         note = self.root / "meeting.md"
-        note.write_text("Decision:\n\nAllow access through\nthe end of the paid term.\n", encoding="utf-8")
+        note.write_text("Decision:\n\nStandard shipping is free\nfor orders of KRW 50,000 or more.\n", encoding="utf-8")
         self.check_quote(note, {"start": 3, "end": 4})
 
         older = self.root / "policy.doc"

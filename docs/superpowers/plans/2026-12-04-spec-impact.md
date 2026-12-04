@@ -27,7 +27,9 @@
 
 ## Task 1 — Trace one change from a meeting note to a verified report
 
-**Files:** `skills/spec-impact/SKILL.md`, `skills/spec-impact/scripts/spec_impact.py`, `skills/spec-impact/scripts/evidence.py`, `tests/test_evidence.py`, and a small multi-service example under `tests/fixtures/subscription/`.
+**Files:** `skills/spec-impact/SKILL.md`, `skills/spec-impact/scripts/spec_impact.py`, `skills/spec-impact/scripts/evidence.py`, and `tests/test_evidence.py`.
+
+The current [shop example](../../../tests/fixtures/shop) traces a lower free standard shipping threshold, from KRW 50,000 to KRW 30,000. Checkout calculates the fee, the cart banner independently uses the same subtotal, and the receipt displays the saved fee. The external marketplace's display logic is outside the workspace. The baseline and skill-assisted runs originally completed for Task 1 used an earlier fixture. [Historical evaluation](../../acceptance/2026-12-04-evaluation.md)
 
 - [x] Write the sample request, expected findings, and a regression test for stale quotes. Keep expected findings outside the example workspace. Include a writer, an indirectly affected reader, an unrelated status with the same spelling, and a publisher whose consumer cannot be inspected.
 - [x] Run the baseline on the example before supplying the skill. Record what the agent found and missed. Run `python -m unittest discover -s tests -p test_evidence.py` and confirm the new checker tests fail for the unimplemented behavior.

@@ -2,24 +2,26 @@
 
 December 4, 2026. These runs evaluate impact analysis independently of the check that source citations match their original locations.
 
-## A subscription change across services
+## Historical evaluation across services
 
-The request was to preserve scanning through the last day of a cancelled subscription's paid term. Independent agents first ran against the [fixture](../../tests/fixtures/subscription) without the skill, and then against a clean copy using the skill. Neither analyzing agent received the expected findings.
+The first two evaluations on this page used an earlier fixture. Their results belong to that version. The [shop example](../../tests/fixtures/shop) now illustrates the skill in the README. The earlier fixture can be inspected at its [original revision](https://github.com/coehoan/spec-impact/tree/9aa1226fd2c45659a709ee76c27462c565a6984a/tests/fixtures).
+
+The request changed how long an action should remain available after a state transition. One agent inspected the fixture unaided. A second agent used the skill on a clean copy. Both worked without the expected findings.
 
 | Observation | Result with the skill |
 |---|---|
-| Writer and indirect reader | Located the billing status write and the scanner's status rejection before its expiry check. Classified the scanner as the edit site and the billing write as supporting evidence. |
-| Same word in another feature | Excluded the order status label. |
-| External consumer | Cited the local event and registration. Left the partner's access policy open. |
+| Writer and indirect reader | Located the status write and a separate component that rejected the status before checking the date. Identified the reader as the edit site and cited the writer to explain the link. |
+| Same word in another feature | Excluded a label that used the same status word for an unrelated record. |
+| External consumer | Cited the local event and its consumer registration. The consumer's behavior remained unknown. |
 | Verifiable output | Verified 6 of 6 citations and saved an internal report plus architecture notes. |
 
-The unaided baseline also found the primary edit, the unrelated order status, and the external boundary. This run demonstrates verifiable evidence and persistent records; it does not establish improved impact recall over the baseline.
+The unaided agent also found the primary edit, the unrelated status, and the external boundary. Both runs found the same affected components. The skill run also produced verified citations and persistent records.
 
-For the second run, a daily export was registered in the disposable workspace. Its query selected only active subscription IDs for offline scanners. All six earlier citations still matched. The skill reopened the prior records, discovered the registered job, and identified the new query as another edit site. Eight of eight citations matched. The earlier report remained byte-for-byte identical after saving the update.
+For a follow-up run, a daily export was registered in the disposable workspace. Its query selected records by status alone. All six earlier citations still matched. The skill reopened the prior records, discovered the registered job, and identified the new query as another edit site. Eight of eight citations matched. The earlier report remained byte-for-byte identical after saving the update.
 
 ## Two Excel editions
 
-An independent agent compared two workbooks with two rules in reversed row order. It matched the rules by ID: R-10 moved without a policy change; R-20 changed from denying cancelled subscriptions to allowing scanning through the last paid day. The Korean internal report cited R-20 at `Access policy!A3:B3` in the original and `Access policy!A2:B2` in the revision, then traced the behavior into the scanner. All four document citations and seven code citations passed verification.
+An independent agent compared two workbooks with two rules in reversed row order. It matched the rules by ID. R-10 only moved, while R-20 changed when an action was allowed. The Korean internal report cited R-20 at `Access policy!A3:B3` in the original and `Access policy!A2:B2` in the revision, then traced the revised rule to the component that enforced it. All four document citations and seven code citations passed verification.
 
 ## A blind comparison with a public change
 
