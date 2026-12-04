@@ -1,6 +1,7 @@
 from base64 import b64decode
 from io import BytesIO
 from pathlib import Path
+from xml.etree import ElementTree
 import sys
 import tempfile
 import unittest
@@ -10,8 +11,9 @@ from openpyxl import Workbook
 from openpyxl.chart import BarChart
 from openpyxl.comments import Comment
 from pptx import Presentation
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml import parse_xml
-from pptx.oxml.ns import nsdecls
+from pptx.oxml.ns import nsdecls, qn
 from pptx.util import Inches
 from pypdf import PdfWriter
 from pypdf.annotations import Text
@@ -116,6 +118,47 @@ class DocumentEvidenceTests(unittest.TestCase):
         self.assertTrue(any("image" in message for message in result["limitations"]))
         self.check_quote(path, {"slide": 1, "group": [3], "shape": 1}, "Grouped text")
         self.check_quote(path, {"slide": 1, "shape": 2, "row": 1, "column": 1}, "Cancellation")
+
+    def test_default_solid_theme_background_has_no_image_warning(self):
+        path = self.root / "plain.pptx"
+        presentation = Presentation()
+        slide = presentation.slides.add_slide(presentation.slide_layouts[5])
+        slide.shapes.title.text = POLICY
+        presentation.save(path)
+
+        result = self.check_quote(path, {"slide": 1, "shape": 1})
+        self.assertEqual(result["limitations"], [])
+
+    def test_selected_theme_picture_and_solid_slide_override(self):
+        path = self.root / "theme-picture.pptx"
+        presentation = Presentation()
+        layout = presentation.slide_layouts[5]
+        slide = presentation.slides.add_slide(layout)
+        slide.shapes.title.text = POLICY
+        override = presentation.slides.add_slide(layout)
+        override.shapes.title.text = POLICY
+        override.background.fill.solid()
+
+        image = b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwM"
+            "CAO+jPxoAAAAASUVORK5CYII="
+        )
+        image_part, _ = slide.part.get_or_add_image_part(BytesIO(image))
+        theme_part = layout.slide_master.part.part_related_by(RT.THEME)
+        image_id = theme_part.relate_to(image_part, RT.IMAGE)
+        theme = ElementTree.fromstring(theme_part.blob)
+        fills = theme.find(f".//{qn('a:fmtScheme')}/{qn('a:bgFillStyleLst')}")
+        del fills[0]
+        picture_fill = ElementTree.Element(qn("a:blipFill"))
+        ElementTree.SubElement(picture_fill, qn("a:blip"), {qn("r:embed"): image_id})
+        fills.insert(0, picture_fill)
+        theme_part._blob = ElementTree.tostring(theme)
+        presentation.save(path)
+
+        result = self.check_quote(path, {"slide": 1, "shape": 1})
+        self.assertEqual(result["limitations"], [
+            "Slide 1: theme-referenced background images are unavailable."
+        ])
 
     def test_slide_group_rejects_boolean_and_inherited_background_is_reported(self):
         path = self.root / "grouped.pptx"

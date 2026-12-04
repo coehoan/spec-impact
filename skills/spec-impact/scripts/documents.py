@@ -3,6 +3,7 @@
 from hashlib import sha256 as _sha256
 from io import BytesIO
 from pathlib import Path
+from xml.etree import ElementTree
 
 
 def _add_passage(result, locator, text):
@@ -131,29 +132,64 @@ def _read_slide_shapes(shapes, slide_number, result, group_path=()):
             )
 
 
+def _theme_background_has_picture(master, index):
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.oxml.ns import qn
+
+    try:
+        theme = master.part.part_related_by(RT.THEME)
+    except (KeyError, ValueError):
+        return False
+
+    try:
+        position = int(index)
+        if position in (0, 1000):
+            return False
+        # OOXML reserves 1001 and above for the separate background fill list.
+        fill_list = "bgFillStyleLst" if position > 1000 else "fillStyleLst"
+        offset = position - (1001 if position > 1000 else 1)
+        if offset >= 0:
+            root = ElementTree.fromstring(theme.blob)
+            fills = root.find(f".//{qn('a:fmtScheme')}/{qn(f'a:{fill_list}')}")
+            if fills is not None and offset < len(fills):
+                return fills[offset].tag == qn("a:blipFill")
+    except (TypeError, ValueError, ElementTree.ParseError):
+        pass
+
+    return any(relation.reltype == RT.IMAGE for relation in theme.rels.values())
+
+
+def _report_slide_backgrounds(slide, slide_number, limitations):
+    from pptx.oxml.ns import qn
+
+    master = slide.slide_layout.slide_master
+    background_found = False
+    for placement, element in (
+        ("slide", slide._element),
+        ("layout", slide.slide_layout._element),
+        ("master", master._element),
+    ):
+        if placement != "slide" and element.xpath("./p:cSld/p:spTree//a:blip"):
+            limitations.append(f"Slide {slide_number}: inherited {placement} images require OCR.")
+
+        backgrounds = element.xpath("./p:cSld/p:bg")
+        if background_found or not backgrounds:
+            continue
+        background_found = True
+        background = backgrounds[0]
+        if background.find(f".//{qn('a:blipFill')}") is not None:
+            limitations.append(f"Slide {slide_number}: {placement} background image requires OCR.")
+        reference = background.find(qn("p:bgRef"))
+        if reference is not None and _theme_background_has_picture(master, reference.get("idx")):
+            limitations.append(f"Slide {slide_number}: theme-referenced background images are unavailable.")
+
+
 def _read_powerpoint(data, result):
     from pptx import Presentation
 
     for slide_number, slide in enumerate(Presentation(BytesIO(data)).slides, 1):
         passage_count = len(result["passages"])
-        theme_background = False
-        for placement, element in (
-            ("slide", slide._element),
-            ("layout", slide.slide_layout._element),
-            ("master", slide.slide_layout.slide_master._element),
-        ):
-            picture_path = "./p:cSld/p:bg//a:blipFill"
-            if placement != "slide":
-                picture_path += " | ./p:cSld/p:spTree//a:blip"
-            theme_background |= bool(element.xpath("./p:cSld/p:bg/p:bgRef"))
-            if element.xpath(picture_path):
-                result["limitations"].append(
-                    f"Slide {slide_number}: {placement} background and inherited images require OCR."
-                )
-        if theme_background:
-            result["limitations"].append(
-                f"Slide {slide_number}: theme-referenced background images are unavailable."
-            )
+        _report_slide_backgrounds(slide, slide_number, result["limitations"])
         _read_slide_shapes(slide.shapes, slide_number, result)
         if passage_count == len(result["passages"]):
             result["limitations"].append(f"Slide {slide_number}: no extractable slide text.")
