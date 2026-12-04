@@ -167,7 +167,7 @@ def _citations(manifest, base, labels):
     return {e["id"]: _cite(e, r, manifest, base, labels) for e, r in zip(entries, results, strict=True)}
 
 
-def _finding(item, cited, labels):
+def _finding(item, cited, labels, work_types):
     refs = item["evidence"]
     if len(refs) != len(set(refs)):
         raise ValueError(f"Finding {item['id']} repeats an evidence ID")
@@ -180,10 +180,14 @@ def _finding(item, cited, labels):
     if not refs:
         evidence = f'<p class="unverified">{escape(labels["no_citations"])}</p>'
     kind = item["kind"]
+    title = f'<strong>{escape(item["title"])}</strong>'
+    if work_types:
+        tags = "".join(f'<span class="work-type">{escape(work_type)}</span>' for work_type in work_types)
+        title = f'<span class="finding-title">{title}{tags}</span>'
     return (
         f'<details class="finding" id="finding-{item["id"]}" data-kind="{kind}"><summary>'
         f'<span class="status {kind}">{escape(labels[kind])}</span><span class="location">'
-        f'<strong>{escape(item["title"])}</strong><span>{escape(item["summary"])}</span>{warning}</span>'
+        f'{title}<span>{escape(item["summary"])}</span>{warning}</span>'
         '<span class="expand" aria-hidden="true"></span></summary><div class="body">'
         f'<p>{escape(item["reason"])}</p>{evidence}<p class="check"><strong>{escape(labels["check"])}</strong>'
         f'{escape(item["check"])}</p></div></details>'
@@ -208,12 +212,15 @@ def _findings(analysis, cited, limitations, labels):
             raise ValueError(f"Unknown finding kind: {kind}")
         for field in ("title", "summary", "reason", "check"):
             required_text(item, field)
+        work_types = _text_list(item.get("work_types", []), "finding.work_types")
+        if work_types and kind != "change":
+            raise ValueError(f"Work types require a change finding: {key!r}")
         refs = _text_list(item.get("evidence"), "finding.evidence")
         if not refs and (kind != "confirm" or not limitations):
             raise ValueError("A finding needs citations or an explicit confirmation limitation")
         used_evidence.update(refs)
         counts[kind] += 1
-        rows.append(_finding(item, cited, labels))
+        rows.append(_finding(item, cited, labels, work_types))
     if not rows:
         return f'<p class="empty">{escape(labels["no_findings"])}</p>', used_evidence
     buttons = []
@@ -257,8 +264,9 @@ def _markdown_report(analysis, cited, limitations, labels):
     if not analysis["findings"]:
         blocks.append(_md_text(labels["no_findings"]))
     for item in analysis["findings"]:
+        heading = " · ".join([item["title"], labels[item["kind"]], *item.get("work_types", [])])
         blocks.extend((
-            f"### {_md_text(item['title'])} · {_md_text(labels[item['kind']])}",
+            f"### {_md_text(heading)}",
             _md_text(item["summary"]),
             _md_text(item["reason"]),
             f"**{_md_text(labels['check'])}**\n\n{_md_text(item['check'])}",

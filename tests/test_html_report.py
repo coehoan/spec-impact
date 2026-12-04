@@ -120,6 +120,30 @@ class HtmlReportTests(unittest.TestCase):
         self.assertFalse(any(attrs.get("href", "").endswith("/timeout.py")
                              for _, attrs in page.elements))
 
+    def test_change_work_types_appear_beside_the_title_and_in_history(self):
+        edit = self.analysis["findings"][0]
+        verification = {**edit, "id": "existing", "kind": "verify", "title": "Existing reader"}
+        self.analysis["findings"].append(verification)
+        self.analysis["diagram"]["nodes"].append({
+            "id": "existing", "lane": "reader", "column": 1, "label": "Existing reader",
+            "finding": "existing",
+        })
+        edit["work_types"] = ["비즈니스 로직 수정", "Change <timeout> config"]
+
+        result = self.save()
+        html = Path(result["report"]).read_text(encoding="utf-8")
+        self.assertIn(
+            '<span class="finding-title"><strong>Reader worker</strong>'
+            '<span class="work-type">비즈니스 로직 수정</span>'
+            '<span class="work-type">Change &lt;timeout&gt; config</span></span>',
+            html,
+        )
+        self.assertIn('<strong>Existing reader</strong><span>', html)
+        self.assertEqual(html.count('<span class="work-type">'), 2)
+        history = Path(result["markdown"]).read_text(encoding="utf-8")
+        self.assertIn("### Reader worker · Change required · 비즈니스 로직 수정 · Change &lt;timeout&gt; config", history)
+        self.assertIn("### Existing reader · Verification only\n", history)
+
     def test_unknown_finding_evidence_does_not_publish_or_advance_generation(self):
         self.analysis["findings"][0]["evidence"] = ["absent"]
         before = self.cli("project", self.workspace)

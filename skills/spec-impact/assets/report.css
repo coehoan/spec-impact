@@ -45,6 +45,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .location { display: grid; gap: 3px; }
 .location strong { font-size: 18px; line-height: 1.4; }
 .location > span { color: var(--muted); font-size: 14px; }
+.location > .finding-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; color: var(--text); }
+.work-type { font-size: 11px; font-weight: 600; line-height: 17px; padding-inline: 7px; border: 1px solid #cdd9ef; border-radius: 10px; color: #34517c; background: #edf2fc; }
 .expand { justify-self: center; width: 9px; height: 9px; margin-top: 8px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .finding[open] .expand { transform: rotate(225deg); margin-top: 12px; }
 .body { padding: 0 24px 24px 142px; }
