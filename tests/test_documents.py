@@ -1,0 +1,152 @@
+from base64 import b64decode
+from io import BytesIO
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+from docx import Document
+from openpyxl import Workbook
+from pptx import Presentation
+from pptx.util import Inches
+from pypdf import PdfWriter
+from pypdf.generic import DictionaryObject, DecodedStreamObject, NameObject
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/spec-impact/scripts"))
+from documents import extract_document, verify_document
+
+
+POLICY = "Allow access through the end of the paid term."
+
+
+class DocumentEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def check_quote(self, path, locator, quote=POLICY):
+        extracted = extract_document(path)
+        self.assertTrue(extracted["sha256"])
+        self.assertIn(locator, [p["locator"] for p in extracted["passages"]])
+        verify_document(path, extracted["sha256"], locator, quote)
+        return extracted
+
+    def test_pdf_pages_and_unreadable_page(self):
+        path = self.root / "policy.pdf"
+        writer = PdfWriter()
+        page = writer.add_blank_page(300, 300)
+        fonts = DictionaryObject({
+            NameObject("/F1"): DictionaryObject({
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+            })
+        })
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): fonts})
+        stream = DecodedStreamObject()
+        stream.set_data(f"BT /F1 12 Tf 20 200 Td ({POLICY}) Tj ET".encode("ascii"))
+        page[NameObject("/Contents")] = writer._add_object(stream)
+        writer.add_blank_page(300, 300)
+        writer.write(path)
+
+        result = self.check_quote(path, {"page": 1})
+        self.assertTrue(any("Page 2" in message for message in result["limitations"]))
+        with self.assertRaisesRegex(ValueError, "locator"):
+            verify_document(path, result["sha256"], {"page": 2}, POLICY)
+
+    def test_encrypted_pdf_requires_decrypted_copy(self):
+        path = self.root / "encrypted.pdf"
+        writer = PdfWriter()
+        writer.add_blank_page(300, 300)
+        writer.encrypt("test-password")
+        writer.write(path)
+        result = extract_document(path)
+        self.assertEqual(result["passages"], [])
+        self.assertTrue(any("Encrypted PDF" in message for message in result["limitations"]))
+
+    def test_sparse_sheet_ranges_and_similar_wrong_location(self):
+        path = self.root / "policy.xlsx"
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Cancellation policy"
+        sheet["C12"] = "Rule"
+        sheet["D12"] = POLICY
+        sheet["D13"] = POLICY.replace("paid", "trial")
+        sheet["XFD1048576"] = "Far corner"
+        workbook.save(path)
+
+        correct = {"sheet": sheet.title, "range": "C12:D12"}
+        result = self.check_quote(path, correct)
+        self.assertEqual(len(result["passages"]), 3)
+        with self.assertRaisesRegex(ValueError, "quote"):
+            verify_document(path, result["sha256"], {"sheet": sheet.title, "range": "D13"}, POLICY)
+
+    def test_slide_text_and_table_cell(self):
+        path = self.root / "policy.pptx"
+        presentation = Presentation()
+        slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+        slide.shapes.add_textbox(0, 0, Inches(4), Inches(1)).text = POLICY
+        table = slide.shapes.add_table(1, 1, 0, Inches(1), Inches(4), Inches(1)).table
+        table.cell(0, 0).text = "Cancellation"
+        group = slide.shapes.add_group_shape()
+        group.shapes.add_textbox(0, 0, Inches(4), Inches(1)).text = "Grouped text"
+        image = b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwM"
+            "CAO+jPxoAAAAASUVORK5CYII="
+        )
+        slide.shapes.add_picture(BytesIO(image), 0, Inches(2))
+        presentation.save(path)
+
+        result = self.check_quote(path, {"slide": 1, "shape": 1})
+        self.assertTrue(any("image" in message for message in result["limitations"]))
+        self.check_quote(path, {"slide": 1, "group": [3], "shape": 1}, "Grouped text")
+        self.check_quote(path, {"slide": 1, "shape": 2, "row": 1, "column": 1}, "Cancellation")
+
+    def test_word_heading_table_layout_and_policy_edits(self):
+        def write_edition(name, emphasis=False, quote=POLICY):
+            path = self.root / name
+            document = Document()
+            document.add_heading("Cancellation policy", level=1)
+            paragraph = document.add_paragraph()
+            paragraph.add_run(quote[:12]).bold = emphasis
+            paragraph.add_run(quote[12:])
+            document.add_table(rows=1, cols=1).cell(0, 0).text = "Cancellation"
+            document.save(path)
+            return path
+
+        heading = {"heading": "Cancellation policy"}
+        original = write_edition("original.docx")
+        layout = write_edition("layout.docx", emphasis=True)
+        revised = write_edition("revised.docx", quote=POLICY.replace("end", "start"))
+        locator = {**heading, "paragraph": 2}
+        before = self.check_quote(original, locator)
+        after = self.check_quote(layout, locator)
+        self.check_quote(original, {**heading, "table": 1, "row": 1, "column": 1}, "Cancellation")
+        self.assertNotEqual(before["sha256"], after["sha256"])
+        self.assertEqual(before["passages"], after["passages"])
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            verify_document(layout, before["sha256"], locator, POLICY)
+        with self.assertRaisesRegex(ValueError, "quote"):
+            verify_document(revised, extract_document(revised)["sha256"], locator, POLICY)
+
+    def test_meeting_note_and_unreadable_sources(self):
+        note = self.root / "meeting.md"
+        note.write_text("Decision:\n\nAllow access through\nthe end of the paid term.\n", encoding="utf-8")
+        self.check_quote(note, {"start": 3, "end": 4})
+
+        older = self.root / "policy.doc"
+        older.write_bytes(b"old binary document")
+        result = extract_document(older)
+        self.assertEqual(result["passages"], [])
+        self.assertTrue(any("Legacy" in message for message in result["limitations"]))
+
+        broken = self.root / "broken.pptx"
+        broken.write_bytes(b"not a presentation")
+        result = extract_document(broken)
+        self.assertEqual(result["passages"], [])
+        self.assertTrue(result["limitations"])
+
+
+if __name__ == "__main__":
+    unittest.main()
