@@ -25,7 +25,7 @@ For an indirect finding, cite both ends and explain the connecting field, table,
 
 ## Verify and preserve the report
 
-Prepare one manifest with distinct source editions, repository roots and evidence IDs. Run `verify MANIFEST.json`. Exit 0 means all cited excerpts matched. Exit 1 means one or more citations remain unverified; read the per-item results. Exit 2 indicates an invocation or input-reading error. Reopen mismatches and correct the locator or quote. Where verification remains impossible, retain a labeled limitation and reassess any conclusion that relied on it. Citation checks establish that quoted content exists at the stated position. Determine actual impact and search coverage separately.
+Prepare one manifest with distinct source editions, repository roots and evidence IDs. Code citations use nonblank excerpts from UTF-8 files (a UTF-8 byte order mark is supported). Run `verify MANIFEST.json`. Exit 0 means all cited excerpts matched. Exit 1 means one or more citations remain unverified; read the per-item results. Exit 2 indicates an invocation or input-reading error. Reopen mismatches and correct the locator or quote. Where verification remains impossible, retain a labeled limitation and reassess any conclusion that relied on it. Citation checks establish that quoted content exists at the stated position. Determine actual impact and search coverage separately.
 
 Follow [report.md](references/report.md) for the report and records workflow. Use findings such as **change required**, **verification only**, and **further confirmation required**, with a separate citation status. Use declarative internal prose; leave partner communications, effort estimates, size ratings, and scheduling to the user.
 
