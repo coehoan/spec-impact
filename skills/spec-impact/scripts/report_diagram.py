@@ -207,7 +207,7 @@ def _draw_edges(edges, nodes, columns, bounds, width, height):
     routes = route_edges(nodes.values(), edges, width, height) if complex_graph else [[] for _ in edges]
     node_boxes = [(n.x, n.y, n.x + n.width, n.y + n.height) for n in nodes.values()] if complex_graph else []
     track = height + 10
-    for (start, end, label), points in zip(edges, routes, strict=True):
+    for index, ((start, end, label), points) in enumerate(zip(edges, routes, strict=True)):
         x1, y1 = start.x + start.width, start.center_y
         x2, y2 = end.x - 5, end.center_y
         # Let the curve level off before the arrowhead, even at the column's leftmost node.
@@ -250,12 +250,12 @@ def _draw_edges(edges, nodes, columns, bounds, width, height):
         if label:
             description += f" · {label}"
         paths.append(
-            f'<path data-from="{start.id}" data-to="{end.id}" class="edge-{color}" '
+            f'<path data-edge="{index}" data-from="{start.id}" data-to="{end.id}" class="edge-{color}" '
             f'd="{path}" marker-end="url(#impact-arrow-{color})">'
             f'<title>{escape(description)}</title></path>'
         )
         if visible_caption:
-            captions.append(f'<text x="{label_x}" y="{label_y}"><title>{escape(label)}</title>'
+            captions.append(f'<text data-edge="{index}" x="{label_x}" y="{label_y}"><title>{escape(label)}</title>'
                             f'{escape(caption)}</text>')
     return paths, captions, track if track > height + 10 else height
 

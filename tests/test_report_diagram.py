@@ -42,6 +42,21 @@ class DiagramTests(unittest.TestCase):
         self.assertLess(int(boxes[0].get("y")) + int(boxes[0].get("height")), int(boxes[1].get("y")))
         self.assertEqual(svg.find(".//*[@data-node='route']/{*}title").text, 'Route <owner & "type">')
 
+    def test_shared_caption_text_is_linked_to_distinct_arrows(self):
+        edges = [
+            {"from": "route", "to": "write", "label": "Write"},
+            {"from": "other", "to": "retry", "label": "Write"},
+        ]
+        svg = ET.fromstring(render_diagram({**self.graph, "edges": edges}, self.findings, self.labels))
+        arrows = {path.get("data-edge"): path.find("{*}title").text
+                  for path in svg.findall(".//{*}path[@data-to]")}
+        self.assertEqual(len(arrows), 2)
+        captions = svg.findall(".//{*}g[@class='edge-name']/{*}text")
+        self.assertEqual(len(captions), 2)
+        self.assertEqual({caption.get("data-edge") for caption in captions}, set(arrows))
+        for caption in captions:
+            self.assertTrue(arrows[caption.get("data-edge")].endswith(caption.find("{*}title").text))
+
     def test_empty_graph_and_invalid_references(self):
         self.assertEqual(render_diagram(dict(lanes=[], nodes=[], edges=[]), [], self.labels), "")
         for group, key, value in (("nodes", "column", True), ("nodes", "lane", "missing"),

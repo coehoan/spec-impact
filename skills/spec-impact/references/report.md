@@ -11,7 +11,7 @@
 python /path/to/skill/scripts/spec_impact.py save WORKSPACE --analysis ANALYSIS.json --manifest MANIFEST.json --architecture ARCH.md --expected-generation GENERATION
 ```
 
-Each run writes matching `.md` and `.html` reports with the same base name under `~/.spec-impact/projects/<project-id>/reports/` and updates `architecture.md`. Both reports record the findings, excerpts and citation status at save time. Return a link to the browser report from the `report` path. The `markdown` path identifies the companion history file. Local HTML source links open files on the machine where the analysis ran. The `reports` list contains all saved files, including earlier single-format reports.
+Each run writes matching `.md` and `.html` reports with the same base name under `~/.spec-impact/projects/<project-id>/reports/` and updates `architecture.md`. Both reports record the findings, excerpts and citation status at save time. Return a link to the browser report from the `report` path. The `markdown` path identifies the companion history file. In the browser, click an arrow to highlight that connection. Click it again or click outside the arrows to clear the selection. Local HTML source links open files on the machine where the analysis ran. The `reports` list contains all saved files, including earlier single-format reports.
 
 ## Report fields
 

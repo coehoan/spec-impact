@@ -40,7 +40,7 @@
 .impact-diagram .edges { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .impact-diagram .edges .edge-gray { stroke: #8092af; stroke-width: 1.4; }
 .impact-diagram .edges .edge-blue { stroke: #285ae4; stroke-width: 2.2; }
-.impact-diagram.has-active .edges path:not(.connected) { opacity: .25; }
+.impact-diagram.has-active:not(.has-selected-arrow) .edges path:not(.connected) { opacity: .25; }
 .impact-diagram .edge-name { font-size: 10.4px; fill: #546785; paint-order: stroke; stroke: #f6f9ff; stroke-width: 3px; stroke-linejoin: round; }
 .impact-diagram .shell { fill: #fff; stroke: #a9b9d0; stroke-width: 1.25; }
 .impact-diagram .n-change .shell { fill: #2658d9; stroke: #204fc9; }
@@ -50,6 +50,18 @@
 .impact-diagram .node-icon { fill: none; stroke: #5f7395; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
 .impact-diagram .n-change .node-name { fill: #fff; }
 .impact-diagram .n-change .node-icon { stroke: #eaf1ff; }
+.impact-diagram.arrow-under-pointer { cursor: pointer; }
+.impact-diagram .edges [data-edge] { outline: none; transition: opacity 120ms ease; }
+.impact-diagram .edges [data-edge]:focus-visible { stroke: #2254d5; stroke-width: 2.5; stroke-dasharray: 4 3; }
+.impact-diagram .arrow-selection { display: none; fill: none; pointer-events: none; stroke-linecap: round; stroke-linejoin: round; }
+.impact-diagram .arrow-halo { stroke: #3264e8; stroke-opacity: .17; stroke-width: 8; }
+.impact-diagram .arrow-trace { stroke: #2254d5; stroke-width: 3; }
+.impact-diagram.has-selected-arrow .arrow-selection { display: initial; }
+.impact-diagram.has-selected-arrow .edges > path { opacity: .24; }
+.impact-diagram.has-selected-arrow .edges > .is-selected { opacity: 0; }
+.impact-diagram.has-selected-arrow .edge-name text:not(.is-selected) { opacity: .35; }
+.impact-diagram .edge-name .is-selected { fill: #174abb; font-weight: 700; }
+.impact-diagram .arrow-endpoint .shell { stroke: #285ae4; stroke-width: 2; }
 .impact-diagram a { cursor: pointer; text-decoration: none; }
 .diagram-scroll, .impact-diagram .part { -webkit-tap-highlight-color: transparent; }
 .diagram-scroll:focus, .impact-diagram a:focus { outline: none; }
@@ -76,10 +88,18 @@
 .diagram-key .key-verify { background: #eff4ff; }
 .diagram-key .key-confirm { border-style: dashed; }
 
+@media (prefers-reduced-motion: reduce) {
+  .impact-diagram .edges [data-edge] { transition: none; }
+}
+
 @media print {
   .diagram-section { break-inside: avoid; }
   .diagram-scroll { overflow: visible; }
   .impact-diagram { max-width: 100%; height: auto; }
+  .impact-diagram.has-selected-arrow .arrow-selection { display: none; }
+  .impact-diagram.has-selected-arrow .edges > path,
+  .impact-diagram.has-selected-arrow .edges > .is-selected,
+  .impact-diagram.has-selected-arrow .edge-name text:not(.is-selected) { opacity: 1; }
   .impact-diagram .n-change .shell { fill: #fff; stroke: #204fc9; stroke-width: 2; }
   .impact-diagram .n-change .node-name { fill: #162b4d; }
   .impact-diagram .n-change .node-icon { stroke: #1846b0; }
