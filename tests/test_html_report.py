@@ -122,14 +122,42 @@ class HtmlReportTests(unittest.TestCase):
         self.assertEqual(list(self.workspace.iterdir()), [self.source])
 
     def test_save_rechecks_modified_source_and_displays_mismatch(self):
+        self.analysis["findings"][0]["edit_lines"] = {"setting": [1]}
         self.source.write_text("timeout = 90\n", encoding="utf-8")
         result = self.save()
-        page = ReportPage(Path(result["report"]).read_text(encoding="utf-8"))
+        html = Path(result["report"]).read_text(encoding="utf-8")
+        page = ReportPage(html)
+        self.assertNotIn('class="line edit-line"', html)
         self.assertIn("quote does not match", "".join(page.words))
         self.assertIn("Excerpt unverified · quote does not match",
                       Path(result["markdown"]).read_text(encoding="utf-8"))
         self.assertFalse(any(attrs.get("href", "").endswith("/timeout.py")
                              for _, attrs in page.elements))
+
+    def test_edit_lines_highlight_only_the_requested_lines_in_the_owning_finding(self):
+        self.source.write_text(f"worker = Reader()\n{self.quote}\n", encoding="utf-8")
+        self.manifest["evidence"][0].update(end=2, quote=f"worker = Reader()\n{self.quote}")
+        edit = self.analysis["findings"][0]
+        verification = {**edit, "id": "existing", "kind": "verify", "title": "Existing reader"}
+        self.analysis["findings"].append(verification)
+        self.analysis["diagram"]["nodes"].append({
+            "id": "existing", "lane": "reader", "column": 1, "label": "Existing reader",
+            "finding": "existing",
+        })
+        edit["edit_lines"] = {"setting": [2]}
+        result = self.save()
+        html = Path(result["report"]).read_text(encoding="utf-8")
+        self.assertEqual(html.count('class="line edit-line"'), 1)
+        highlighted = '<span class="line edit-line" title="Line to edit"><i aria-hidden="true">2</i>'
+        self.assertIn(highlighted, html.split('id="finding-existing"')[0])
+        self.assertIn('**Lines to edit**\n\n- setting · L2',
+                      Path(result["markdown"]).read_text(encoding="utf-8"))
+
+    def test_rejects_edit_lines_outside_the_cited_range(self):
+        self.analysis["findings"][0]["edit_lines"] = {"setting": [2]}
+        result = self.save(status=2)
+        self.assertIn("inside the cited range", result["error"])
+        self.assertEqual(self.cli("project", self.workspace)["reports"], [])
 
     def test_change_work_types_appear_beside_the_title_and_in_history(self):
         edit = self.analysis["findings"][0]

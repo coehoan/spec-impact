@@ -68,6 +68,8 @@ pre { padding: 8px 10px; margin: 3px 0; max-width: 100%; overflow-x: auto; backg
 pre code { font: inherit; }
 .line { display: flex; width: max-content; min-width: 100%; }
 .line i { min-width: 3ch; margin-right: 1.5ch; user-select: none; text-align: right; color: #596b80; font-style: normal; }
+.line.edit-line { background: #fff0c9; box-shadow: inset 3px 0 #bb791f; color: #253352; }
+.line.edit-line i { color: #854e14; font-weight: 700; }
 .citation blockquote { margin: 3px 0; padding: 8px 12px; background: #f0f4fb; font-size: 14px; white-space: pre-wrap; }
 .check { color: var(--muted); }
 .check strong { display: block; color: var(--text); font-size: 13px; }

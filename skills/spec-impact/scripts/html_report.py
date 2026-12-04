@@ -1,6 +1,7 @@
 """Render browser and history reports from the same checked analysis."""
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from html import escape
 import json
@@ -25,6 +26,7 @@ LABELS = {
         "other": "Additional source evidence", "evidence": "Source evidence", "verified": "Excerpt verified",
         "unverified": "Excerpt unverified", "no_citations": "No source excerpt was available.",
         "show_code": "Show code", "hide_code": "Hide code",
+        "edit_line": "Line to edit", "edit_lines": "Lines to edit",
         "no_findings": "No findings recorded.", "visible": "Visible findings",
     },
     "ko": {
@@ -37,6 +39,7 @@ LABELS = {
         "other": "추가 참고 근거", "evidence": "출처 근거", "verified": "원문 일치", "unverified": "원문 미검증",
         "no_citations": "인용할 원문을 확보하지 못했습니다.",
         "show_code": "코드 보기", "hide_code": "코드 접기",
+        "edit_line": "수정할 줄", "edit_lines": "수정할 줄",
         "no_findings": "기록된 영향 항목이 없습니다.", "visible": "표시된 항목",
     },
 }
@@ -77,9 +80,10 @@ def _file_uri(path):
 
 @dataclass(frozen=True)
 class Citation:
-    html: str
+    render_html: Callable[[tuple[int, ...]], str]
     markdown: str
     verified: bool
+    code_span: range | None
 
 
 def _md_text(text):
@@ -107,6 +111,7 @@ def _cite(entry, result, manifest, base, labels):
     kind = entry["kind"]
     metadata = ""
     uri = None
+    code_span = None
     if kind == "code":
         root = entry.get("root", "?")
         relative = entry.get("path", "?")
@@ -114,18 +119,14 @@ def _cite(entry, result, manifest, base, labels):
         location = f"{root}/{relative}"
         if type(start) is int and type(end) is int:
             location += f" · L{start}" + (f"–L{end}" if end != start else "")
+            if 1 <= start <= end:
+                code_span = range(start, end + 1)
         if verified:
             root_path = declared_path(manifest, "roots", root, base)
             path = (root_path / relative).resolve()
             if path.is_relative_to(root_path):
                 uri = _file_uri(path)
-        # A failed match still displays the submitted quote, explicitly marked below.
-        # Only exact ranges give trustworthy line numbers inside that excerpt.
-        numbered = []
-        for offset, line in enumerate(lines(entry["quote"])):
-            number = f'<i aria-hidden="true">{start + offset}</i>' if verified else ""
-            numbered.append(f'<span class="line">{number}<span>{escape(line)}</span></span>')
-        excerpt = '<pre><code>' + "".join(numbered) + '</code></pre>'
+        code = [escape(line) for line in lines(entry["quote"])]
     else:
         source = entry.get("source", "?")
         declared = manifest.get("sources", {})
@@ -147,19 +148,32 @@ def _cite(entry, result, manifest, base, labels):
         verdict += " · " + result["reason"]
     metadata_html = f'<span class="source-meta">{escape(metadata)}</span>' if metadata else ""
     status_html = f'<span class="citation-status {status}">{escape(verdict)}</span>'
-    if kind == "code":
-        body = _code_disclosure(excerpt, locator_html, status_html, labels)
-        locator_html = ""
-    else:
-        body = excerpt + status_html
-    markup = (
+    caption_location = "" if kind == "code" else locator_html
+    opening = (
         f'<figure class="citation" data-evidence="{escape(entry["id"])}" data-status="{status}">'
-        f'<figcaption><span>{escape(caption)}</span>{locator_html}</figcaption>{metadata_html}{body}</figure>'
+        f'<figcaption><span>{escape(caption)}</span>{caption_location}</figcaption>{metadata_html}'
     )
+
+    def render_html(edit_lines):
+        if kind == "code":
+            numbered = []
+            for offset, line in enumerate(code):
+                number = start + offset if verified else None
+                gutter = f'<i aria-hidden="true">{number}</i>' if number is not None else ""
+                attributes = 'class="line"'
+                if number in edit_lines:
+                    attributes = f'class="line edit-line" title="{escape(labels["edit_line"])}"'
+                numbered.append(f'<span {attributes}>{gutter}<span>{line}</span></span>')
+            snippet = '<pre><code>' + "".join(numbered) + '</code></pre>'
+            body = _code_disclosure(snippet, locator_html, status_html, labels)
+        else:
+            body = excerpt + status_html
+        return opening + body + "</figure>"
+
     heading = f'{entry["id"]} · {caption}' if caption != entry["id"] else caption
     description = "\n\n".join(_md_text(part) for part in (location, metadata, verdict) if part)
     markdown = f"### {_md_text(heading)}\n\n{description}\n\n{_md_excerpt(entry['quote'])}"
-    return Citation(markup, markdown, verified)
+    return Citation(render_html, markdown, verified, code_span)
 
 
 def _citations(manifest, base, labels):
@@ -183,6 +197,28 @@ def _citations(manifest, base, labels):
     return {e["id"]: _cite(e, r, manifest, base, labels) for e, r in zip(entries, results, strict=True)}
 
 
+def _edit_lines(item, cited):
+    edits = item.get("edit_lines", {})
+    if not isinstance(edits, dict):
+        raise ValueError("finding.edit_lines must map citation IDs to arrays of line numbers")
+    if edits and item["kind"] != "change":
+        raise ValueError(f"Edit lines require a change finding: {item['id']!r}")
+    checked = {}
+    for key, numbers in edits.items():
+        if key not in item["evidence"]:
+            raise ValueError(f"Edit line citation {key!r} is not evidence for finding {item['id']!r}")
+        citation = cited[key]
+        if citation.code_span is None:
+            raise ValueError(f"Edit lines require a valid code range for evidence {key!r}")
+        if not isinstance(numbers, list) or not numbers or any(
+            type(number) is not int or number not in citation.code_span for number in numbers
+        ):
+            raise ValueError(f"Edit lines must be line numbers inside the cited range for evidence {key!r}")
+        if citation.verified:
+            checked[key] = tuple(sorted(set(numbers)))
+    return checked
+
+
 def _finding(item, cited, labels, work_types):
     refs = item["evidence"]
     if len(refs) != len(set(refs)):
@@ -190,7 +226,8 @@ def _finding(item, cited, labels, work_types):
     unknown = set(refs).difference(cited)
     if unknown:
         raise ValueError(f"Finding {item['id']} refers to unknown evidence: {', '.join(sorted(unknown))}")
-    evidence = "".join(cited[key].html for key in refs)
+    edit_lines = _edit_lines(item, cited)
+    evidence = "".join(cited[key].render_html(edit_lines.get(key, ())) for key in refs)
     unresolved = sum(not cited[key].verified for key in refs)
     warning = f'<small class="unverified">{escape(labels["unverified"])} · {unresolved}</small>' if unresolved else ""
     if not refs:
@@ -289,6 +326,11 @@ def _markdown_report(analysis, cited, limitations, labels):
         ))
         refs = ", ".join(item["evidence"]) or labels["no_citations"]
         blocks.append(f"**{_md_text(labels['evidence'])}**\n\n{_md_text(refs)}")
+        edits = _edit_lines(item, cited)
+        if edits:
+            locations = [f'- {_md_text(key)} · {", ".join(f"L{number}" for number in numbers)}'
+                         for key, numbers in edits.items()]
+            blocks.append(f"**{_md_text(labels['edit_lines'])}**\n\n" + "\n".join(locations))
     if cited:
         blocks.append(f"## {_md_text(labels['evidence'])}")
         blocks.extend(item.markdown for item in cited.values())
@@ -325,7 +367,7 @@ def render_reports(analysis: dict, manifest: dict, base: Path) -> tuple[str, str
     if limitations:
         listing = "".join(f"<li>{escape(text)}</li>" for text in limitations)
         context += f'<div><dt>{escape(labels["limitations"])}</dt><dd><ul>{listing}</ul></dd></div>'
-    extra = "".join(item.html for key, item in cited.items() if key not in used)
+    extra = "".join(item.render_html(()) for key, item in cited.items() if key not in used)
     if extra:
         extra = f'<h3>{escape(labels["other"])}</h3>' + extra
     hint = f'<span class="hint">{escape(labels["hint"])}</span>' if analysis["findings"] else ""

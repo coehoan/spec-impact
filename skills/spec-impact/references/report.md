@@ -52,7 +52,8 @@ Set `language` to a language tag such as `ko` or `en`. Built-in controls are ava
       "summary": "Lower the threshold applied to the subtotal.",
       "reason": "The current calculation charges KRW 3,000 below KRW 50,000.",
       "check": "Check totals of KRW 29,999 and 30,000. The expected fees are KRW 3,000 and zero.",
-      "evidence": ["d1", "e1"]
+      "evidence": ["d1", "e1"],
+      "edit_lines": {"e1": [2]}
     }
   ],
   "diagram": {
@@ -69,6 +70,7 @@ Set `language` to a language tag such as `ko` or `en`. Built-in controls are ava
 
 - Use `change` for an edit, `verify` for behavior that needs a regression check, and `confirm` for an unresolved dependency. Each finding names the behavior, explains the assessment, gives a concrete check, and references evidence IDs from the manifest. For indirect effects, include evidence for both ends. If even the local boundary is unavailable, explain the gap in the finding and in `limitations`.
 - Give each new `change` finding a `work_types` array with short action labels in the user's language, such as “Add API endpoint”, “Change business logic”, or “Add table”. Derive the labels from the requested behavior and the inspected implementation. Use multiple labels when one finding calls for related changes with shared evidence, and use separate findings when the edit locations and checks differ. Older drafts can omit `work_types`.
+- For a `change` finding, use `edit_lines` to map a code evidence ID in that finding to the exact one-based source lines to change. Each number must be inside the manifest's cited range. Keep supporting lines in the excerpt for context. For new code, describe the insertion point in the finding and leave `edit_lines` empty unless an existing line also needs editing. A highlight appears only in the finding that requests it and only after the citation passes verification.
 - Use short, unique identifiers for findings, lanes, and nodes. Start each ID with an ASCII letter and continue with letters, digits, underscores or hyphens. Give each `change` or `verify` finding at least one node whose `finding` matches its ID. A node can stand alone if no connection is known. Multiple nodes may lead to the same finding. A context node, such as a shared table, can omit the finding link.
 - Group nodes by the actual workflow or service boundary. Assign zero-based columns in reading order. An edge represents a traced relationship between node IDs. Label it with the relevant stored field, event or contract when that explains an otherwise indirect effect. Stop at the visible external boundary. Keep labels short and put detailed reasoning in the linked finding.
 - Include `findings` and the three diagram arrays even if they are empty. When evidence is unavailable, explain the limitation and show only established relationships. If the inspected change has no observable runtime impact, describe the coverage and cite the evidence supporting that conclusion. The helper also displays manifest citations that are independent of an individual finding, such as an original meeting note.
