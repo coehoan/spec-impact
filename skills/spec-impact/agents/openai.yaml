@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spec Impact"
+  short_description: "Trace specification changes through local services"
+  default_prompt: "Use $spec-impact to assess this change in my project and produce a report with verified source references."
