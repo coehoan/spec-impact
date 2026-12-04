@@ -5,7 +5,8 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/spec-impact/scripts"))
-from report_diagram import render_diagram
+from report_diagram import Node, render_diagram
+from report_routes import route_edges
 
 
 class DiagramTests(unittest.TestCase):
@@ -53,6 +54,7 @@ class DiagramTests(unittest.TestCase):
 
     def test_cross_lane_arrow_has_a_straight_approach_longer_than_its_head(self):
         self.graph["nodes"][2]["lane"] = "job"
+        self.graph["edges"] = self.graph["edges"][:1]
         svg = ET.fromstring(render_diagram(self.graph, self.findings, self.labels)).find(".//{*}svg")
         edge = svg.find(".//*[@data-from='route'][@data-to='write']")
         marker = svg.find(f".//*[@id='{edge.get('marker-end')[5:-1]}']")
@@ -66,6 +68,29 @@ class DiagramTests(unittest.TestCase):
         clearance = int(target.get("x")) - tip_x
         self.assertGreater(clearance, 0)
         self.assertLessEqual(clearance, 2)
+
+    def test_skipped_column_routes_around_a_node_and_fanout_uses_separate_ports(self):
+        source = Node("source", "order", 0, "Source", None, "context", [], 80, 40, x=26, y=70)
+        blocker = Node("middle", "order", 1, "Middle", None, "context", [], 80, 40, x=150, y=70)
+        receipt = Node("receipt", "order", 2, "Receipt", None, "context", [], 80, 40, x=310, y=70)
+        export = Node("export", "jobs", 2, "Export", None, "context", [], 80, 40, x=310, y=160)
+        routes = route_edges([source, blocker, receipt, export],
+                             [(source, receipt, ""), (source, export, "")], 420, 220)
+        self.assertTrue(all(routes))
+        self.assertNotEqual(routes[0][0], routes[1][0])
+        for route, target in zip(routes, (receipt, export), strict=True):
+            self.assertEqual(route[0][0], source.x + source.width)
+            self.assertEqual(route[-1][0], target.x - 5)
+            self.assertLess(max(y for _, y in route), 200)
+            for (x1, y1), (x2, y2) in zip(route, route[1:]):
+                if y1 == y2:
+                    crosses = (blocker.y < y1 < blocker.y + blocker.height
+                               and min(x1, x2) < blocker.x + blocker.width and max(x1, x2) > blocker.x)
+                else:
+                    self.assertEqual(x1, x2)
+                    crosses = (blocker.x < x1 < blocker.x + blocker.width
+                               and min(y1, y2) < blocker.y + blocker.height and max(y1, y2) > blocker.y)
+                self.assertFalse(crosses)
 
     def test_four_column_korean_policy_fits_compact_desktop(self):
         graph = {

@@ -1,13 +1,14 @@
 """Lay out the report's service lanes as inline, linked SVG."""
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from html import escape
 from math import ceil
 from unicodedata import combining, east_asian_width
 
 from evidence import required_text
+from report_routes import route_edges, svg_path
 
 
 _ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
@@ -168,11 +169,45 @@ def _layout(lanes, nodes, edges):
     return width, top + 4, bands, column_index, bounds
 
 
-def _draw_edges(edges, columns, bounds, width, height):
+def _overlaps(box, occupied):
+    return any(a < box[2] and c > box[0] and b < box[3] and d > box[1] for a, b, c, d in occupied)
+
+
+def _route_caption(points, half_width, occupied, width):
+    segments = list(zip(points, points[1:]))
+    horizontal = sorted(
+        ((abs(a[0] - b[0]), (a[0] + b[0]) // 2, a[1] - 6) for a, b in segments if a[1] == b[1]),
+        reverse=True,
+    )
+    candidates = [(x, y) for length, x, y in horizontal if length >= 2 * half_width]
+    vertical = sorted(
+        ((abs(a[1] - b[1]), a[0], (a[1] + b[1]) // 2 + 4) for a, b in segments if a[0] == b[0]),
+        reverse=True,
+    )
+    for length, x, y in vertical:
+        if length >= 24:
+            candidates.extend(((x + half_width + 4, y), (x - half_width - 4, y)))
+    for x, y in candidates:
+        box = (x - half_width, y - 11, x + half_width, y + 2)
+        if box[0] >= 0 and box[1] >= 0 and box[2] <= width and not _overlaps(box, occupied):
+            return x, y, box
+    return None
+
+
+def _draw_edges(edges, nodes, columns, bounds, width, height):
     paths, captions = [], []
     occupied_labels = []
+    outgoing = Counter(start.id for start, _, _ in edges)
+    incoming = Counter(end.id for _, end, _ in edges)
+    complex_graph = (
+        max(outgoing.values(), default=0) > 3
+        or max(incoming.values(), default=0) > 1
+        or any(columns[end.column] != columns[start.column] + 1 for start, end, _ in edges)
+    )
+    routes = route_edges(nodes.values(), edges, width, height) if complex_graph else [[] for _ in edges]
+    node_boxes = [(n.x, n.y, n.x + n.width, n.y + n.height) for n in nodes.values()] if complex_graph else []
     track = height + 10
-    for start, end, label in edges:
+    for (start, end, label), points in zip(edges, routes, strict=True):
         x1, y1 = start.x + start.width, start.center_y
         x2, y2 = end.x - 5, end.center_y
         # Let the curve level off before the arrowhead, even at the column's leftmost node.
@@ -185,11 +220,16 @@ def _draw_edges(edges, columns, bounds, width, height):
         half = _text_width(caption, caption=True) // 2 + 4
         label_x = max(half, min(width - half, mid))
         label_box = (label_x - half, label_y - 11, label_x + half, label_y + 2)
-        crowded = caption and any(
-            a < label_box[2] and c > label_box[0] and b < label_box[3] and d > label_box[1]
-            for a, b, c, d in occupied_labels
-        )
-        if columns[end.column] == columns[start.column] + 1 and not crowded:
+        visible_caption = caption
+        if points:
+            path = svg_path(points)
+            label_position = _route_caption(points, half, [*node_boxes, *occupied_labels], width) if caption else None
+            if label_position:
+                label_x, label_y, label_box = label_position
+                occupied_labels.append(label_box)
+            else:
+                visible_caption = ""
+        elif columns[end.column] == columns[start.column] + 1 and (not caption or not _overlaps(label_box, occupied_labels)):
             exit_x = bounds[start.column][1]
             curve_mid = (exit_x + approach_x) // 2
             path = (f"M{x1} {y1} H{exit_x} "
@@ -197,8 +237,7 @@ def _draw_edges(edges, columns, bounds, width, height):
             if caption:
                 occupied_labels.append(label_box)
         else:
-            # Back edges, self-loops and skipped columns travel outside the bands.
-            # The return path therefore never crosses an intervening node.
+            # Keep a connection visible when a tightly packed port cannot reach the grid.
             right, left = bounds[start.column][1] + 12, approach_x - 4
             bend = 4 if left > right else -4
             path = (f"M{x1} {y1} H{right - 4} q4 0 4 4 V{track - 4} q0 4 {bend} 4 "
@@ -215,7 +254,7 @@ def _draw_edges(edges, columns, bounds, width, height):
             f'd="{path}" marker-end="url(#impact-arrow-{color})">'
             f'<title>{escape(description)}</title></path>'
         )
-        if caption:
+        if visible_caption:
             captions.append(f'<text x="{label_x}" y="{label_y}"><title>{escape(label)}</title>'
                             f'{escape(caption)}</text>')
     return paths, captions, track if track > height + 10 else height
@@ -261,7 +300,7 @@ def render_diagram(diagram, findings, labels):
     if not nodes:
         return ""
     width, height, bands, columns, bounds = _layout(lanes, nodes, edges)
-    paths, captions, height = _draw_edges(edges, columns, bounds, width, height)
+    paths, captions, height = _draw_edges(edges, nodes, columns, bounds, width, height)
     markers = "".join(
         f'<marker id="impact-arrow-{name}" viewBox="0 0 9 8" refX="5.5" refY="4" '
         f'markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" orient="auto">'
