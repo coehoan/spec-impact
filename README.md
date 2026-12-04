@@ -1,61 +1,81 @@
 # spec-impact
 
-A Codex skill for tracing a change request through the services that implement it. Give it a meeting note or two editions of a specification. It follows the affected behavior through the current workspace and writes an internal report with source locations you can check.
+**English** · [한국어](README.ko.md)
 
-For example, a subscription service can publish a cancellation event while a scanner service reads the subscription status directly from a shared table. The report identifies the write as evidence, the access check as a potential edit, and an inaccessible partner consumer as an open dependency. A bundled Python helper checks that the cited lines or document passages actually contain the quoted text.
+Find out what needs to change when a requirement changes. Give this Codex skill a meeting note or two versions of a specification. It traces the behavior through your local workspace, including services that share a database or exchange events without calling each other directly. You get an internal report in your language, with file and line references for each finding.
 
-## Install
+## Try it
 
-You need a skill-capable agent and Python 3.12 or later. To install for the current Windows user from a fresh clone, run these PowerShell commands from the repository root:
+Open the project you want to analyze. If you've already attached the documents or discussed the change, a short request is enough:
+
+```text
+$spec-impact What does this change affect?
+```
+
+You can also start from a single sentence:
+
+```text
+$spec-impact Customers who cancel should still be able to scan through the last day of their paid term. What needs to change?
+```
+
+### What the report looks like
+
+In the [subscription example](tests/fixtures/subscription), billing records the cancellation and a separate scanner reads the same database row. A report for the request above identifies three different outcomes:
+
+| Assessment | Finding | Evidence |
+|---|---|---|
+| Change required | The scanner rejects a cancelled subscription before checking the paid-through date. The access check needs to account for the remaining term. | [Scanner, lines 3–8](tests/fixtures/subscription/scanner/access.py#L3-L8) |
+| Verification only | Billing updates the status and preserves the paid-through date. Verify that it still records the cancellation. | [Billing, lines 3–7](tests/fixtures/subscription/billing/cancel.py#L3-L7) |
+| Further confirmation required | A partner receives the cancellation event. Its implementation is outside the workspace, so the report leaves its access policy open. | [Publisher, line 7](tests/fixtures/subscription/billing/cancel.py#L7) · [Consumer registration, lines 10–12](tests/fixtures/subscription/services.toml#L10-L12) |
+
+The agent explains why each finding matters. A bundled Python helper checks the quoted text at the cited location. A matching quote establishes that the evidence exists there. Whether the investigation found every affected component is a separate question.
+
+## Install for Codex
+
+You need **Python 3.12 or later**. For a first-time Windows installation, run the following in PowerShell from the root of a local copy of this repository:
 
 ```powershell
-$skillsDir = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.agents/skills'
-New-Item -ItemType Directory -Force -Path $skillsDir | Out-Null
+$skillsDir = Join-Path $env:USERPROFILE '.agents/skills'
 $skillDir = Join-Path $skillsDir 'spec-impact'
-if (Test-Path -LiteralPath $skillDir) { throw "Skill already installed at $skillDir" }
-Copy-Item -LiteralPath 'skills/spec-impact' -Destination $skillDir -Recurse
-python -m pip install -r (Join-Path $skillDir 'requirements.txt')
+if (Test-Path -LiteralPath $skillDir) { throw "Already installed at $skillDir" }
+
+python -m pip install -r ./skills/spec-impact/requirements.txt
+if ($LASTEXITCODE -ne 0) { throw "Could not install document readers." }
+New-Item -ItemType Directory -Force -Path $skillsDir | Out-Null
+Copy-Item -LiteralPath './skills/spec-impact' -Destination $skillDir -Recurse
 python (Join-Path $skillDir 'scripts/spec_impact.py') --help
 ```
 
-Use the same Python interpreter for installation and execution. The dependencies provide readers for PDF, XLSX, PPTX and DOCX. Code and UTF-8 text checks use the standard library. When updating, replace the installed skill package with the new version. Reports are stored separately.
+The last command should list `project`, `extract`, `verify`, and `save`. Start a new Codex chat in the workspace to use `$spec-impact`. Include any other local repositories that the change might touch. Use the same Python interpreter to install dependencies and run the helper.
 
-## Use in a project
+## Compare documents
 
-Open the relevant workspace, start a chat that can discover the installed skill, and describe the requested behavior. If the change crosses repositories, include any related local roots you want inspected.
-
-```text
-$spec-impact Customers who cancel should still be able to scan through
-the last day of their paid term. Trace who writes and who consumes the
-subscription state, and show which changes need follow-up.
-```
-
-Or supply both editions of a document:
+Attach the original and revised files, or give their paths. Identify which is newer if their names are ambiguous.
 
 ```text
-$spec-impact Compare specs/subscription-policy-v1.xlsx with
-specs/subscription-policy-v2.xlsx and assess the impact on this workspace.
+$spec-impact Compare policy-v1.xlsx with policy-v2.xlsx and trace the changes into this project.
 ```
 
-The agent writes in your language and separates findings that need a change, behavior that needs regression verification, and dependencies that require confirmation. Each finding includes its requirement, reasoning, location, and citation-check result. The report also records the scope it could inspect. You decide the estimate, schedule, and communication with other teams.
+The skill accepts meeting notes, UTF-8 text or Markdown, PDF, Excel (`.xlsx`), PowerPoint (`.pptx`), and Word (`.docx`). Document citations retain the edition and a locator such as a PDF page, worksheet cell range, slide, or Word heading and paragraph. Scanned pages, embedded images, encrypted documents, and older Office formats may need a readable copy. The report identifies the resulting gaps. [Evidence formats](skills/spec-impact/references/evidence-format.md)
 
-## Reopen earlier records
+## Find earlier reports
 
-The agent consults previous architecture notes and relevant reports before analyzing the current sources. To locate a workspace's records yourself:
+The skill inspects the target workspace read-only and saves records under `~/.spec-impact/projects/<project-id>/`. Each run writes a separate report and updates `architecture.md`. On a later run, the agent reads relevant records and checks the current workspace for changes, including new consumers.
+
+To print the record locations, run this from the **project you analyzed**:
 
 ```powershell
-python (Join-Path $skillDir 'scripts/spec_impact.py') project (Get-Location).Path
+$helper = Join-Path $env:USERPROFILE '.agents/skills/spec-impact/scripts/spec_impact.py'
+python $helper project (Get-Location).Path
 ```
 
-Personal records live in `~/.spec-impact/projects/<project-id>/`. Each save preserves the report and updates `architecture.md`. Set `SPEC_IMPACT_HOME` to use a different records directory outside the analyzed project. The helper runs locally. Model processing follows your agent's provider configuration.
+Set `SPEC_IMPACT_HOME` to use another records directory outside the analyzed workspace. The helper runs locally. Model processing follows your Codex provider configuration. The report supplies the evidence for scoping work. Effort estimates and schedules are left to the developer. [Report fields](skills/spec-impact/references/report.md)
 
-## Evidence and coverage
+## Validation
 
-The helper checks code lines at their cited repository-relative paths. Office and PDF citations identify both a source edition and a location inside it. Scans, embedded images, legacy binary files and encrypted documents can require a readable copy. Reports identify any resulting gaps. See the [evidence format](skills/spec-impact/references/evidence-format.md) and [report fields](skills/spec-impact/references/report.md).
+In a blind evaluation against a public Click pull request, the agent located the constructor that the maintainers changed. All 23 citations matched. It predicted a different test file and missed the release-note update. A separate Excel evaluation distinguished a rule that only moved rows from one whose policy changed. [Evaluation results](docs/acceptance/2026-12-04-evaluation.md)
 
-The [acceptance results](docs/acceptance/2026-12-04-evaluation.md) show a cross-service investigation and a blind comparison against a public pull request, including the findings the agent missed.
-
-To run the regression suite after installing the document dependencies:
+To run the regression tests from this repository's root:
 
 ```sh
 python -m unittest discover -s tests -v
