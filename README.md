@@ -22,6 +22,8 @@ $spec-impact Our shop is lowering the free shipping threshold from ₩50,000 to 
 
 **A shopper with ₩40,000 in their cart** pays ₩3,000 for shipping today. Under the new rule, shipping is free. Change only the checkout calculation and the shopper pays nothing for shipping while the cart still says “Add 10,000 KRW for free shipping.” [Example shop](tests/fixtures/shop)
 
+![Generated free shipping report showing the shipping fee diagram and expanded checkout evidence with line numbers](docs/images/free-shipping-report-en.png)
+
 | Where to look | Assessment | What to check on the ₩40,000 order |
 |---|---|---|
 | Checkout | Change required | Lower the threshold applied to the cart subtotal so the shipping charge drops from ₩3,000 to zero. [Fee calculation, lines 2–3](tests/fixtures/shop/checkout.py#L2-L3) |
