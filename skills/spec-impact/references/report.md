@@ -13,6 +13,8 @@ python /path/to/skill/scripts/spec_impact.py save WORKSPACE --analysis ANALYSIS.
 
 Each run writes matching `.md` and `.html` reports with the same base name under `~/.spec-impact/projects/<project-id>/reports/` and updates `architecture.md`. Both reports record the findings, excerpts and citation status at save time. Return a link to the browser report from the `report` path. The `markdown` path identifies the companion history file. In the browser, click an arrow to highlight that connection. Click it again or click outside the arrows to clear the selection. Local HTML source links open files on the machine where the analysis ran. The `reports` list contains all saved files, including earlier single-format reports.
 
+Run `project WORKSPACE` to locate a project's saved reports. Set `SPEC_IMPACT_HOME` to store records in a different directory outside the analyzed workspace. The helper runs locally. Model processing follows your Codex provider configuration.
+
 ## Report fields
 
 Use the user's language and write declarative findings for internal review. Leave effort estimates, work sizing, and scheduling to the developer.
