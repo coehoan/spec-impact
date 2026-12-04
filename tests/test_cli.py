@@ -75,7 +75,7 @@ class CommandLineTests(unittest.TestCase):
                 self.assertIn("--manifest", error["error"])
         self.assertEqual(self.run_cli("project", self.workspace), original)
 
-    def test_save_html_from_bom_drafts_resolves_evidence_beside_manifest(self):
+    def test_saves_both_formats_from_bom_drafts_and_prefers_markdown_history(self):
         source = self.workspace / "seat_limit.py"
         source.write_text("MAX_SEATS = 12\n", encoding="utf-8")
         drafts = self.scratch / "drafts"
@@ -109,9 +109,17 @@ class CommandLineTests(unittest.TestCase):
         saved = self.run_cli("save", self.workspace, "--analysis", analysis, "--manifest", manifest,
                              "--architecture", architecture, "--expected-generation", generation)
         report = Path(saved["report"])
+        markdown = Path(saved["markdown"])
         self.assertEqual(report.suffix, ".html")
+        self.assertEqual(markdown, report.with_suffix(".md"))
         self.assertIn(source.as_uri(), report.read_text(encoding="utf-8"))
-        self.assertEqual(self.run_cli("project", self.workspace)["reports"], [str(report)])
+        contents = markdown.read_text(encoding="utf-8")
+        for value in ("Reservation API", "Reservation limit", "Reserve twenty seats.", "L1",
+                      "MAX_SEATS = 12", "Excerpt verified"):
+            self.assertIn(value, contents)
+        project = self.run_cli("project", self.workspace)
+        self.assertEqual(set(project["reports"]), {str(report), str(markdown)})
+        self.assertEqual(project["history"], [str(markdown)])
         self.assertEqual(list(self.workspace.iterdir()), [source])
 
     def test_bad_manifest_is_a_structured_error(self):

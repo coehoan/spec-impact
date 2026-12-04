@@ -19,7 +19,7 @@ def parse_args():
     )
     save = commands.add_parser("save", help="Publish a report and its architecture snapshot")
     save.add_argument("workspace", type=Path)
-    save.add_argument("--analysis", type=Path, help="Structured analysis JSON for the HTML report")
+    save.add_argument("--analysis", type=Path, help="Structured analysis JSON for Markdown and HTML")
     save.add_argument("--manifest", type=Path, help="Evidence manifest JSON for --analysis")
     save.add_argument("--report", type=Path, help="Publish an existing Markdown draft")
     save.add_argument("--architecture", type=Path, required=True)
@@ -35,20 +35,20 @@ def read_object(path: Path) -> dict:
 
 
 def save(args) -> dict:
-    from records import publish_report, save_record
+    from records import publish_reports, save_record
 
     if args.report is not None:
         if args.analysis is not None or args.manifest is not None:
             raise ValueError("--report cannot be combined with --analysis or --manifest")
         return save_record(args.workspace, args.report, args.architecture, args.expected_generation)
     if args.analysis is None or args.manifest is None:
-        raise ValueError("Supply both --analysis and --manifest for HTML, or --report for Markdown")
+        raise ValueError("Supply --analysis and --manifest to render both formats, or --report for a Markdown draft")
 
-    from html_report import render_report
+    from html_report import render_reports
 
     manifest = args.manifest.resolve()
-    html = render_report(read_object(args.analysis), read_object(manifest), manifest.parent)
-    return publish_report(args.workspace, html, args.architecture, args.expected_generation, suffix=".html")
+    html, markdown = render_reports(read_object(args.analysis), read_object(manifest), manifest.parent)
+    return publish_reports(args.workspace, args.architecture, args.expected_generation, markdown=markdown, html=html)
 
 
 def main():

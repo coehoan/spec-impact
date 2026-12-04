@@ -115,6 +115,8 @@ class HtmlReportTests(unittest.TestCase):
         result = self.save()
         page = ReportPage(Path(result["report"]).read_text(encoding="utf-8"))
         self.assertIn("quote does not match", "".join(page.words))
+        self.assertIn("Excerpt unverified · quote does not match",
+                      Path(result["markdown"]).read_text(encoding="utf-8"))
         self.assertFalse(any(attrs.get("href", "").endswith("/timeout.py")
                              for _, attrs in page.elements))
 

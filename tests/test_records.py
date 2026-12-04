@@ -84,7 +84,7 @@ except ValueError as error:
                          [outcome.stderr for outcome in outcomes])
         self.assertEqual(len(self.project_info(self.workspace)["reports"]), 1)
 
-    def test_process_death_between_outputs_replays_both(self):
+    def test_process_death_between_reports_replays_both_formats_and_architecture(self):
         baseline = self.project_info(self.workspace)
         code = """
 import os
@@ -95,10 +95,13 @@ import records
 replace = os.replace
 def exit_after_publication(source, target):
     replace(source, target)
-    if Path(target).name == "architecture.md":
+    if Path(target).suffix == ".md" and Path(target).parent.name == "reports":
         os._exit(19)
 os.replace = exit_after_publication
-records.save_record(*(Path(value) for value in sys.argv[1:4]), sys.argv[4])
+workspace, report, architecture = (Path(value) for value in sys.argv[1:4])
+records.publish_reports(workspace, architecture, sys.argv[4],
+                        markdown=report.read_bytes().decode("utf-8"),
+                        html="<!doctype html><title>Report</title>")
 """
         outcome = subprocess.run(
             [sys.executable, "-B", "-c", code, str(self.workspace), str(self.report),
@@ -106,10 +109,15 @@ records.save_record(*(Path(value) for value in sys.argv[1:4]), sys.argv[4])
             cwd=sys.path[0], capture_output=True, timeout=15,
         )
         self.assertEqual(outcome.returncode, 19, outcome.stderr)
+        directory = Path(baseline["directory"])
+        self.assertEqual([path.suffix for path in (directory / "reports").iterdir()], [".md"])
         resumed = self.project_info(self.workspace)
         self.assertNotEqual(resumed["generation"], baseline["generation"])
-        self.assertEqual(len(resumed["reports"]), 1)
-        self.assertEqual(Path(resumed["reports"][0]).read_bytes(), self.report.read_bytes())
+        markdown, = map(Path, resumed["history"])
+        html = markdown.with_suffix(".html")
+        self.assertEqual(set(resumed["reports"]), {str(markdown), str(html)})
+        self.assertEqual(markdown.read_bytes(), self.report.read_bytes())
+        self.assertEqual(html.read_text(encoding="utf-8"), "<!doctype html><title>Report</title>")
         self.assertEqual(Path(resumed["architecture"]).read_bytes(), self.architecture.read_bytes())
         self.assertEqual(self.project_info(self.workspace), resumed)
 
@@ -129,6 +137,7 @@ records.save_record(*(Path(value) for value in sys.argv[1:4]), sys.argv[4])
         snapshot = self.project_info(self.workspace)
         html = directory / "reports" / pending["report_name"]
         self.assertEqual(snapshot["reports"], [str(html), legacy["report"]])
+        self.assertEqual(snapshot["history"], [str(html), legacy["report"]])
         self.assertEqual(html.read_text(encoding="utf-8"), pending["report"])
         self.assertEqual(Path(snapshot["architecture"]).read_text(encoding="utf-8"),
                          pending["architecture"])

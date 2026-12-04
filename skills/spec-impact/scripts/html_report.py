@@ -1,4 +1,4 @@
-"""Render a source-checked, self-contained spec-impact report."""
+"""Render browser and history reports from the same checked analysis."""
 
 from collections import Counter
 from dataclasses import dataclass
@@ -22,7 +22,7 @@ LABELS = {
         "verify": "Verification only", "confirm": "Further confirmation required",
         "check": "What to verify", "scope": "Request and analysis scope", "request": "Original request",
         "baseline": "Baseline", "coverage": "Coverage", "limitations": "Limitations",
-        "other": "Additional source evidence", "verified": "Excerpt verified",
+        "other": "Additional source evidence", "evidence": "Source evidence", "verified": "Excerpt verified",
         "unverified": "Excerpt unverified", "no_citations": "No source excerpt was available.",
         "no_findings": "No findings recorded.", "visible": "Visible findings",
     },
@@ -33,7 +33,7 @@ LABELS = {
         "verify": "검증만 필요", "confirm": "추가 확인 필요",
         "check": "확인할 동작", "scope": "요청 원문과 분석 범위", "request": "요청 원문",
         "baseline": "분석 기준", "coverage": "분석 범위", "limitations": "확인하지 못한 범위",
-        "other": "추가 참고 근거", "verified": "원문 일치", "unverified": "원문 미검증",
+        "other": "추가 참고 근거", "evidence": "출처 근거", "verified": "원문 일치", "unverified": "원문 미검증",
         "no_citations": "인용할 원문을 확보하지 못했습니다.",
         "no_findings": "기록된 영향 항목이 없습니다.", "visible": "표시된 항목",
     },
@@ -76,7 +76,19 @@ def _file_uri(path):
 @dataclass(frozen=True)
 class Citation:
     html: str
+    markdown: str
     verified: bool
+
+
+def _md_text(text):
+    return re.sub(r"([\\`*_\[\]#!~|])", r"\\\1", escape(text, quote=False))
+
+
+def _md_excerpt(text):
+    longest = max((len(run) for run in re.findall(r"~+", text)), default=0)
+    fence = "~" * max(3, longest + 1)
+    newline = "" if text.endswith("\n") else "\n"
+    return f"{fence}\n{text}{newline}{fence}"
 
 
 def _cite(entry, result, manifest, base, labels):
@@ -110,7 +122,7 @@ def _cite(entry, result, manifest, base, labels):
         location = f"{source} · {filename}" if isinstance(filename, str) else str(source)
         locator = json.dumps(entry.get("locator"), ensure_ascii=False, separators=(", ", ": "))
         fingerprint = str(entry.get("sha256", "?"))
-        metadata = f'<span class="source-meta">{escape(locator)} · SHA-256 {escape(fingerprint)}</span>'
+        metadata = f"{locator} · SHA-256 {fingerprint}"
         if verified:
             uri = _file_uri(declared_path(manifest, "sources", source, base))
         excerpt = f'<blockquote>{escape(entry["quote"])}</blockquote>'
@@ -118,16 +130,20 @@ def _cite(entry, result, manifest, base, labels):
     if uri:
         locator_html = f'<a href="{escape(uri)}" target="_blank" rel="noopener noreferrer">{locator_html} ↗</a>'
     status = "verified" if verified else "unverified"
-    caption = escape(entry.get("title") or entry["id"])
-    verdict = escape(labels[status])
+    caption = entry.get("title") or entry["id"]
+    verdict = labels[status]
     if not verified:
-        verdict += " · " + escape(result["reason"])
+        verdict += " · " + result["reason"]
+    metadata_html = f'<span class="source-meta">{escape(metadata)}</span>' if metadata else ""
     markup = (
         f'<figure class="citation" data-evidence="{escape(entry["id"])}" data-status="{status}">'
-        f'<figcaption><span>{caption}</span>{locator_html}</figcaption>{metadata}{excerpt}'
-        f'<span class="citation-status {status}">{verdict}</span></figure>'
+        f'<figcaption><span>{escape(caption)}</span>{locator_html}</figcaption>{metadata_html}{excerpt}'
+        f'<span class="citation-status {status}">{escape(verdict)}</span></figure>'
     )
-    return Citation(markup, verified)
+    heading = f'{entry["id"]} · {caption}' if caption != entry["id"] else caption
+    description = "\n\n".join(_md_text(part) for part in (location, metadata, verdict) if part)
+    markdown = f"### {_md_text(heading)}\n\n{description}\n\n{_md_excerpt(entry['quote'])}"
+    return Citation(markup, markdown, verified)
 
 
 def _citations(manifest, base, labels):
@@ -214,8 +230,49 @@ def _findings(analysis, cited, limitations, labels):
     )
 
 
-def render_report(analysis: dict, manifest: dict, base: Path) -> str:
-    """Resolve manifest sources relative to base and return portable, offline HTML."""
+def _markdown_report(analysis, cited, limitations, labels):
+    blocks = [f"# {_md_text(analysis['title'])}", _md_text(analysis["summary"])]
+    for key in ("request", "baseline", "coverage"):
+        blocks.extend((f"## {_md_text(labels[key])}", _md_text(analysis[key])))
+    if limitations:
+        blocks.extend((f"## {_md_text(labels['limitations'])}",
+                       "\n".join(f"- {_md_text(text)}" for text in limitations)))
+
+    diagram = analysis["diagram"]
+    if diagram["nodes"]:
+        blocks.append(f"## {_md_text(diagram.get('title', labels['diagram']))}")
+        lanes = {lane["id"]: lane["label"] for lane in diagram["lanes"]}
+        nodes = {node["id"]: f'{lanes[node["lane"]]} / {node["label"]}' for node in diagram["nodes"]}
+        blocks.append("\n".join(f"- {_md_text(name)}" for name in nodes.values()))
+        edges = []
+        for edge in diagram["edges"]:
+            connection = f'{nodes[edge["from"]]} → {nodes[edge["to"]]}'
+            if "label" in edge:
+                connection += f' · {edge["label"]}'
+            edges.append(f"- {_md_text(connection)}")
+        if edges:
+            blocks.append("\n".join(edges))
+
+    blocks.append(f"## {_md_text(labels['findings'])}")
+    if not analysis["findings"]:
+        blocks.append(_md_text(labels["no_findings"]))
+    for item in analysis["findings"]:
+        blocks.extend((
+            f"### {_md_text(item['title'])} · {_md_text(labels[item['kind']])}",
+            _md_text(item["summary"]),
+            _md_text(item["reason"]),
+            f"**{_md_text(labels['check'])}**\n\n{_md_text(item['check'])}",
+        ))
+        refs = ", ".join(item["evidence"]) or labels["no_citations"]
+        blocks.append(f"**{_md_text(labels['evidence'])}**\n\n{_md_text(refs)}")
+    if cited:
+        blocks.append(f"## {_md_text(labels['evidence'])}")
+        blocks.extend(item.markdown for item in cited.values())
+    return "\n\n".join(blocks) + "\n"
+
+
+def render_reports(analysis: dict, manifest: dict, base: Path) -> tuple[str, str]:
+    """Return standalone HTML and the Markdown history for a single verification pass."""
     if not isinstance(analysis, dict) or not isinstance(manifest, dict):
         raise ValueError("Analysis and manifest must be JSON objects")
     for key in ("title", "summary", "request", "baseline", "coverage"):
@@ -252,7 +309,7 @@ def render_report(analysis: dict, manifest: dict, base: Path) -> str:
     style = "\n".join((ASSETS / sheet).read_text(encoding="utf-8") for sheet in ("report.css", "diagram.css"))
     script = (ASSETS / "report.js").read_text(encoding="utf-8")
     title = escape(analysis["title"])
-    return f"""<!doctype html>
+    html = f"""<!doctype html>
 <html lang="{escape(language)}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · spec-impact</title>
 <style>{style}</style></head><body>
@@ -264,3 +321,4 @@ def render_report(analysis: dict, manifest: dict, base: Path) -> str:
 <details class="scope"{open_scope}><summary>{escape(labels["scope"])}</summary><dl>{context}</dl>{extra}</details></main>
 <script>{script}</script></body></html>
 """
+    return html, _markdown_report(analysis, cited, limitations, labels)

@@ -5,13 +5,13 @@ description: Assess how a change request, meeting note, or revised specification
 
 # spec-impact
 
-Investigate the requested change as an engineer reviewing the current project. Deliver a standalone HTML report in the user's language, with a diagram of the affected flow and findings linked to source evidence. Inspect the target projects read-only.
+Investigate the requested change as an engineer reviewing the current project. Deliver a standalone HTML report in the user's language, with a diagram of the affected flow and findings linked to source evidence. Save a companion Markdown report for future investigations. Inspect the target projects read-only.
 
 ## Start the investigation
 
 Locate `scripts/spec_impact.py` relative to this skill. Run it with Python 3.12+ and an absolute script path, keeping drafts and the evidence manifest in a separate temporary directory. See [evidence-format.md](references/evidence-format.md) for document locators and the JSON manifest.
 
-1. Run `project WORKSPACE` first. Read its architecture file, if present, and prior reports relevant to the request. Keep the returned generation for the final save. List the primary workspace and related repositories supplied by the user. Record their revisions and local changes (or current file snapshots for non-Git sources).
+1. Run `project WORKSPACE` first. Read its architecture file, if present, and relevant reports from `history`, which selects Markdown when both formats exist. Keep the returned generation for the final save. List the primary workspace and related repositories supplied by the user. Record their revisions and local changes (or current file snapshots for non-Git sources).
 2. Capture the exact supporting sentence from a meeting note in a UTF-8 scratch text file and include it in the final report so the input remains identifiable. For an old/new document pair, run `extract FILE` on each edition, keep both fingerprints, and match headings, row identifiers, business terms, and contents across editions. Determine the behavioral difference. Record unreadable pages, regions, worksheets or external inputs that could affect the conclusion.
 3. Describe the behavior before and after the proposed change. Separate what the request says, what the implementation does, and what is still ambiguous.
 
@@ -29,4 +29,4 @@ Prepare one manifest with distinct source editions, repository roots and evidenc
 
 Follow [report.md](references/report.md) for the report and records workflow. Use findings such as **change required**, **verification only**, and **further confirmation required**, with a separate citation status. Use declarative internal prose; leave partner communications, effort estimates, size ratings, and scheduling to the user.
 
-Use the [analysis JSON format](references/report.md#analysis-json) to describe the findings and the actual components and connections you traced. Write that JSON and the updated architecture notes to scratch files. Pass the same evidence manifest to `save WORKSPACE --analysis ANALYSIS.json --manifest MANIFEST.json --architecture ARCH.md --expected-generation GENERATION`. The helper rechecks citations and renders the diagram, filters and expandable evidence into the saved HTML. If the generation changed, reopen the records, reconcile newer information and retry with the current generation. Return a link to the saved `.html` and the most consequential finding or remaining uncertainty.
+Use the [analysis JSON format](references/report.md#analysis-json) to describe the findings and the actual components and connections you traced. Write that JSON and the updated architecture notes to scratch files. Pass the same evidence manifest to `save WORKSPACE --analysis ANALYSIS.json --manifest MANIFEST.json --architecture ARCH.md --expected-generation GENERATION`. The helper checks citations once for both formats and saves the Markdown and interactive HTML together. If the generation changed, reopen the records, reconcile newer information and retry with the current generation. Link to the saved HTML using the returned `report` path and summarize the most consequential finding or remaining uncertainty.

@@ -72,24 +72,32 @@ def _atomic_write(path: Path, contents: str) -> None:
 
 
 def _finish_pending_save(directory: Path) -> None:
-    # A flushed journal makes the pair recoverable even if only one output was
+    # A flushed journal makes the run recoverable even if only one output was
     # published before the writer died. Every API reader and writer replays it
     # under the same project lock.
     journal = directory / ".pending"
     if not journal.exists():
         return
     pending = json.loads(journal.read_bytes())
-    name = pending["report_name"]
-    if not re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{32}\.(?:md|html)", name):
-        raise ValueError(f"Invalid report name in pending save: {journal}")
+    reports = pending.get("reports")
+    if reports is None:
+        reports = {pending["report_name"]: pending["report"]}
+    if not isinstance(reports, dict) or not reports or any(
+        not re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{32}\.(?:md|html)", name)
+        or not isinstance(contents, str)
+        for name, contents in reports.items()
+    ):
+        raise ValueError(f"Invalid reports in pending save: {journal}")
     reports_directory = directory / "reports"
     reports_directory.mkdir(exist_ok=True)
-    report = reports_directory / name
-    if report.exists() and report.read_bytes() != pending["report"].encode("utf-8"):
-        raise ValueError(f"Pending save conflicts with an existing report: {report}")
+    outputs = {reports_directory / name: contents for name, contents in reports.items()}
+    for report, contents in outputs.items():
+        if report.exists() and report.read_bytes() != contents.encode("utf-8"):
+            raise ValueError(f"Pending save conflicts with an existing report: {report}")
     _atomic_write(directory / "architecture.md", pending["architecture"])
-    if not report.exists():
-        _atomic_write(report, pending["report"])
+    for report, contents in outputs.items():
+        if not report.exists():
+            _atomic_write(report, contents)
     journal.unlink()
 
 
@@ -107,10 +115,14 @@ def _snapshot(directory: Path, *, initialized: bool = True) -> dict:
     if has_architecture:
         architecture_hash = hashlib.sha256(architecture.read_bytes()).hexdigest()
     record = json.dumps([architecture_hash, [path.name for path in reports]])
+    markdown_stems = {path.stem for path in reports if path.suffix.lower() == ".md"}
+    history = [str(path) for path in reports
+               if path.suffix.lower() == ".md" or path.stem not in markdown_stems]
     return {
         "directory": str(directory),
         "architecture": str(architecture) if has_architecture else None,
         "reports": [str(path) for path in reports],
+        "history": history,
         "generation": hashlib.sha256(record.encode("utf-8")).hexdigest(),
     }
 
@@ -127,15 +139,13 @@ def project_info(workspace: Path) -> dict:
 
 def save_record(workspace: Path, report: Path, architecture: Path, expected_generation: str) -> dict:
     """Publish an existing Markdown draft using the original save interface."""
-    return publish_report(workspace, _read_draft(report), architecture, expected_generation, suffix=".md")
+    return publish_reports(workspace, architecture, expected_generation, markdown=_read_draft(report))
 
 
-def publish_report(
-    workspace: Path, report_text: str, architecture: Path, expected_generation: str, *, suffix: str
+def publish_reports(
+    workspace: Path, architecture: Path, expected_generation: str, *, markdown: str, html: str | None = None
 ) -> dict:
-    """Publish a report and its architecture update if the baseline still matches."""
-    if suffix not in {".md", ".html"}:
-        raise ValueError(f"Unsupported report suffix: {suffix}")
+    """Publish the analysis and its architecture update if the baseline still matches."""
     directory = _project_directory(workspace)
     architecture_text = _read_draft(architecture)
     directory.mkdir(parents=True, exist_ok=True)
@@ -145,8 +155,18 @@ def publish_report(
             raise ValueError("Project generation changed. Read project records and reassess before saving.")
 
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        name = f"{timestamp}-{uuid4().hex}{suffix}"
-        pending = {"report_name": name, "report": report_text, "architecture": architecture_text}
+        stem = f"{timestamp}-{uuid4().hex}"
+        markdown_name = f"{stem}.md"
+        name = markdown_name
+        reports = {markdown_name: markdown}
+        if html is not None:
+            name = f"{stem}.html"
+            reports[name] = html
+        pending = {"reports": reports, "architecture": architecture_text}
         _atomic_write(directory / ".pending", json.dumps(pending, ensure_ascii=False))
         _finish_pending_save(directory)
-        return {**_snapshot(directory), "report": str(directory / "reports" / name)}
+        return {
+            **_snapshot(directory),
+            "report": str(directory / "reports" / name),
+            "markdown": str(directory / "reports" / markdown_name),
+        }

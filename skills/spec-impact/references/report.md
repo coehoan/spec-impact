@@ -2,7 +2,7 @@
 
 ## Read earlier records
 
-1. Run the installed helper with "project WORKSPACE" for the canonical primary workspace. Read the returned architecture file and relevant reports. Keep the returned generation for this investigation. Treat earlier conclusions as leads and verify them against the current sources.
+1. Run the installed helper with "project WORKSPACE" for the canonical primary workspace. Read the returned architecture file and relevant reports in `history`. It lists one file per run, using Markdown when available and HTML for earlier HTML-only runs. In an older HTML report, read expandable evidence and coverage too. Treat earlier conclusions as leads and verify them against the current sources. Keep the returned generation for this investigation.
 2. Record the canonical paths, Git commits when present, and working tree states of the primary workspace and any additional named roots. Identify branch changes, staged and unstaged edits, and untracked source and configuration. For Git repositories, inspect "git status --short --untracked-files=all" and relevant changes in both the index and working tree.
 3. Rediscover executable components from current entry points, build and deployment configuration, routes, workers, schedules, and consumer registrations. Include newly added and untracked components in that discovery even when earlier citations still match. Recheck changed citations and the evidence connecting producers, consumers, and independent implementations of the rule.
 4. In scratch space, write the analysis JSON described below, the [evidence manifest](evidence-format.md), and UTF-8 Markdown architecture notes. In the notes, record current components, entry points, relevant data or event contracts, and coverage gaps. Run the following with the generation obtained at the start. If the generation changed, read the newer records and reconcile them with the evidence before retrying.
@@ -11,7 +11,7 @@
 python /path/to/skill/scripts/spec_impact.py save WORKSPACE --analysis ANALYSIS.json --manifest MANIFEST.json --architecture ARCH.md --expected-generation GENERATION
 ```
 
-Return a link to the `report` path from the command. Each run writes a self-contained HTML file under `~/.spec-impact/projects/<project-id>/reports/` and publishes the current `architecture.md`. The HTML contains the excerpts and their verification status at save time. Local source links open files on the machine where the analysis ran. When reusing an HTML record, read the findings, including the collapsed evidence, and the baseline and coverage. Earlier Markdown records are still listed by `project`.
+Each run writes matching `.md` and `.html` reports with the same base name under `~/.spec-impact/projects/<project-id>/reports/` and updates `architecture.md`. Both reports record the findings, excerpts and citation status at save time. Return a link to the browser report from the `report` path. The `markdown` path identifies the companion history file. Local HTML source links open files on the machine where the analysis ran. The `reports` list contains all saved files, including earlier single-format reports.
 
 ## Report fields
 

@@ -61,7 +61,7 @@ The skill accepts meeting notes, UTF-8 text or Markdown, PDF, Excel (`.xlsx`), P
 
 ## Find earlier reports
 
-The skill inspects the target workspace read-only and saves records under `~/.spec-impact/projects/<project-id>/`. Each run writes a separate `.html` file under `reports/` and updates `architecture.md`. Earlier Markdown reports remain in the same history. On a later run, the agent reads relevant records and checks the current workspace for changes, including new consumers.
+The skill inspects the target workspace read-only and saves records under `~/.spec-impact/projects/<project-id>/`. Each run saves matching `.md` and `.html` files under `reports/` and updates `architecture.md`. Open the HTML to review the results. On a later run, the agent reads relevant Markdown reports and checks the current workspace for changes, including new consumers. Older single-format reports remain available.
 
 To print the record locations, run this from the **project you analyzed**:
 
