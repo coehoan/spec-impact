@@ -90,6 +90,7 @@ class HtmlReportTests(unittest.TestCase):
                         status=status)
 
     def test_publishes_a_linked_offline_report_and_embeds_exact_source_text(self):
+        self.analysis["findings"][0]["edit_lines"] = {"setting": [1]}
         result = self.save()
         report = Path(result["report"])
         self.assertEqual(report.suffix, ".html")
@@ -128,15 +129,21 @@ class HtmlReportTests(unittest.TestCase):
         html = Path(result["report"]).read_text(encoding="utf-8")
         page = ReportPage(html)
         self.assertNotIn('class="line edit-line"', html)
-        self.assertIn("quote does not match", "".join(page.words))
+        self.assertIn("Excerpt unverified · 1", "".join(page.words))
+        self.assertNotIn('<details class="code-excerpt">', html)
         self.assertIn("Excerpt unverified · quote does not match",
                       Path(result["markdown"]).read_text(encoding="utf-8"))
         self.assertFalse(any(attrs.get("href", "").endswith("/timeout.py")
                              for _, attrs in page.elements))
 
-    def test_edit_lines_highlight_only_the_requested_lines_in_the_owning_finding(self):
-        self.source.write_text(f"worker = Reader()\n{self.quote}\n", encoding="utf-8")
-        self.manifest["evidence"][0].update(end=2, quote=f"worker = Reader()\n{self.quote}")
+    def test_html_shows_only_edit_lines_and_markdown_keeps_all_code_evidence(self):
+        excerpt = f"worker = Reader()\n{self.quote}\nworker.start()\nworker.track_timeout()"
+        self.source.write_text(excerpt + "\nworker.close()\n", encoding="utf-8")
+        self.manifest["evidence"][0].update(end=4, quote=excerpt)
+        self.manifest["evidence"].append({
+            "id": "shutdown", "kind": "code", "root": "reader", "path": "timeout.py",
+            "start": 5, "end": 5, "quote": "worker.close()",
+        })
         edit = self.analysis["findings"][0]
         verification = {**edit, "id": "existing", "kind": "verify", "title": "Existing reader"}
         self.analysis["findings"].append(verification)
@@ -144,14 +151,46 @@ class HtmlReportTests(unittest.TestCase):
             "id": "existing", "lane": "reader", "column": 1, "label": "Existing reader",
             "finding": "existing",
         })
-        edit["edit_lines"] = {"setting": [2]}
+        edit["edit_lines"] = {"setting": [2, 4]}
         result = self.save()
         html = Path(result["report"]).read_text(encoding="utf-8")
-        self.assertEqual(html.count('class="line edit-line"'), 1)
-        highlighted = '<span class="line edit-line" title="Line to edit"><i aria-hidden="true">2</i>'
-        self.assertIn(highlighted, html.split('id="finding-existing"')[0])
-        self.assertIn('**Lines to edit**\n\n- setting · L2',
-                      Path(result["markdown"]).read_text(encoding="utf-8"))
+        editable, context = html.split('id="finding-existing"')
+        self.assertEqual(editable.count('class="line edit-line"'), 2)
+        self.assertIn("timeout.py · L2, L4", editable)
+        self.assertNotIn('class="code-excerpt"', context)
+        markdown = Path(result["markdown"]).read_text(encoding="utf-8")
+        self.assertIn("worker.track_timeout()", html)
+        for text in ("worker = Reader()", "worker.start()", "worker.close()"):
+            self.assertNotIn(text, html)
+            self.assertIn(text, markdown)
+        self.assertIn('**Lines to edit**\n\n- setting · L2, L4', markdown)
+
+    def test_new_code_finding_has_insertion_instructions_without_a_snippet(self):
+        self.analysis["findings"][0]["summary"] = "Add the new watchdog after the reader starts."
+        result = self.save()
+        html = Path(result["report"]).read_text(encoding="utf-8")
+        self.assertIn("Add the new watchdog after the reader starts.", html)
+        self.assertNotIn('class="code-excerpt"', html)
+        self.assertIn(self.quote, Path(result["markdown"]).read_text(encoding="utf-8"))
+
+    def test_excludes_text_and_markdown_even_when_markdown_was_cited_as_code(self):
+        notes = self.workspace / "notes.MD"
+        notes.write_text("Record the rollout decision.\n", encoding="utf-8")
+        self.manifest["evidence"].append({
+            "id": "notes", "kind": "code", "root": "reader", "path": notes.name,
+            "start": 1, "end": 1, "quote": "Record the rollout decision.",
+        })
+        finding = self.analysis["findings"][0]
+        finding["evidence"].extend(["policy", "notes"])
+        finding["edit_lines"] = {"setting": [1], "notes": [1]}
+
+        result = self.save()
+        html = Path(result["report"]).read_text(encoding="utf-8")
+        history = Path(result["markdown"]).read_text(encoding="utf-8")
+        self.assertEqual(html.count('<details class="code-excerpt">'), 1)
+        for text in ("Allow 20 seconds.", "Record the rollout decision.", "notes.MD"):
+            self.assertNotIn(text, html)
+            self.assertIn(text, history)
 
     def test_rejects_edit_lines_outside_the_cited_range(self):
         self.analysis["findings"][0]["edit_lines"] = {"setting": [2]}
@@ -209,20 +248,22 @@ class HtmlReportTests(unittest.TestCase):
             book.close()
             extracted = self.cli("extract", file)
             passage, = extracted["passages"]
-            self.manifest["sources"][edition] = file.name
-            citations.append({"id": edition, "kind": "document", "source": edition,
+            source = f"{edition}-workbook"
+            self.manifest["sources"][source] = file.name
+            citations.append({"id": edition, "kind": "document", "source": source,
                               "sha256": extracted["sha256"], "locator": passage["locator"],
                               "quote": passage["text"]})
         self.manifest["evidence"].extend(citations)
         self.analysis["findings"][0]["evidence"].extend(["original", "revised"])
-        path = Path(self.save()["report"])
-        page = ReportPage(path.read_text(encoding="utf-8"))
+        saved = self.save()
+        html = Path(saved["report"]).read_text(encoding="utf-8")
+        markdown = Path(saved["markdown"]).read_text(encoding="utf-8")
         for citation, cell_range in zip(citations, ("A2:B2", "A4:B4"), strict=True):
-            for item in (citation["sha256"], cell_range, f"{citation['source']}.xlsx"):
-                self.assertIn(item, "".join(page.words))
-            self.assertTrue(any(attrs.get("data-evidence") == citation["id"]
-                                and attrs.get("data-status") == "verified"
-                                for _, attrs in page.elements))
+            for item in (citation["sha256"], cell_range, self.manifest["sources"][citation["source"]]):
+                self.assertNotIn(item, html)
+                self.assertIn(item, markdown)
+            block = markdown.split(f"### {citation['id']}\n", 1)[1].split("\n### ", 1)[0]
+            self.assertIn("Excerpt verified", block)
 
     def test_unavailable_sources_keep_the_limitation_without_inventing_a_graph(self):
         self.analysis["findings"] = []

@@ -88,7 +88,7 @@ class CommandLineTests(unittest.TestCase):
             "findings": [{
                 "id": "limit", "kind": "change", "title": "Reservation limit",
                 "summary": "Update the limit.", "reason": "Twelve seats are currently allowed.",
-                "check": "Reserve twenty seats.", "evidence": ["line"],
+                "check": "Reserve twenty seats.", "evidence": ["line"], "edit_lines": {"line": [1]},
             }],
             "diagram": {
                 "lanes": [{"id": "api", "label": "Reservations"}],

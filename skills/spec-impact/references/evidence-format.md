@@ -2,6 +2,8 @@
 
 Use one JSON object with a nonempty `evidence` array. Each citation needs a unique string `id`, a `kind`, and a nonempty `quote`. The optional `roots` and `sources` objects declare paths used by the corresponding citations. Absolute declaration paths are allowed. Relative declaration paths resolve against the manifest's directory.
 
+Use `document` for written requirements and supporting documents, including Markdown and plain text stored in a repository. Use `code` for implementation files, migrations, and configuration that drives application behavior.
+
 When preparing a report, add a `title` in the user's language that explains what each excerpt establishes, such as “Where checkout writes the fee”. The field is optional for older manifests. A finding references the citation by `id`. Keep the excerpt verbatim even when adding a descriptive title.
 
 - For `code`, give the `root` alias, the repository-relative file `path`, and the inclusive, one-based `start` and `end` line numbers. Copy the complete lines verbatim. The checker normalizes line endings and disregards a final line terminator.

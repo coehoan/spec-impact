@@ -15,6 +15,10 @@ from report_diagram import render_diagram
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 KINDS = ("change", "verify", "confirm")
+DOCUMENT_EXTENSIONS = {
+    ".md", ".markdown", ".txt", ".text", ".rst", ".adoc", ".pdf", ".doc", ".docx",
+    ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".rtf",
+}
 LABELS = {
     "en": {
         "report": "Change impact report", "diagram": "Impact diagram", "legend": "Diagram legend",
@@ -78,6 +82,13 @@ def _file_uri(path):
     return uri if not urlsplit(uri).netloc else None
 
 
+def _source_link(location, uri):
+    text = escape(location)
+    if uri:
+        return f'<a href="{escape(uri)}" target="_blank" rel="noopener noreferrer">{text} ↗</a>'
+    return text
+
+
 @dataclass(frozen=True)
 class Citation:
     render_html: Callable[[tuple[int, ...]], str]
@@ -116,7 +127,8 @@ def _cite(entry, result, manifest, base, labels):
         root = entry.get("root", "?")
         relative = entry.get("path", "?")
         start, end = entry.get("start"), entry.get("end")
-        location = f"{root}/{relative}"
+        source_file = f"{root}/{relative}"
+        location = source_file
         if type(start) is int and type(end) is int:
             location += f" · L{start}" + (f"–L{end}" if end != start else "")
             if 1 <= start <= end:
@@ -138,9 +150,6 @@ def _cite(entry, result, manifest, base, labels):
         if verified:
             uri = _file_uri(declared_path(manifest, "sources", source, base))
         excerpt = f'<blockquote>{escape(entry["quote"])}</blockquote>'
-    locator_html = escape(location)
-    if uri:
-        locator_html = f'<a href="{escape(uri)}" target="_blank" rel="noopener noreferrer">{locator_html} ↗</a>'
     status = "verified" if verified else "unverified"
     caption = entry.get("title") or entry["id"]
     verdict = labels[status]
@@ -148,7 +157,7 @@ def _cite(entry, result, manifest, base, labels):
         verdict += " · " + result["reason"]
     metadata_html = f'<span class="source-meta">{escape(metadata)}</span>' if metadata else ""
     status_html = f'<span class="citation-status {status}">{escape(verdict)}</span>'
-    caption_location = "" if kind == "code" else locator_html
+    caption_location = "" if kind == "code" else _source_link(location, uri)
     opening = (
         f'<figure class="citation" data-evidence="{escape(entry["id"])}" data-status="{status}">'
         f'<figcaption><span>{escape(caption)}</span>{caption_location}</figcaption>{metadata_html}'
@@ -156,16 +165,18 @@ def _cite(entry, result, manifest, base, labels):
 
     def render_html(edit_lines):
         if kind == "code":
-            numbered = []
-            for offset, line in enumerate(code):
-                number = start + offset if verified else None
-                gutter = f'<i aria-hidden="true">{number}</i>' if number is not None else ""
-                attributes = 'class="line"'
-                if number in edit_lines:
-                    attributes = f'class="line edit-line" title="{escape(labels["edit_line"])}"'
-                numbered.append(f'<span {attributes}>{gutter}<span>{line}</span></span>')
-            snippet = '<pre><code>' + "".join(numbered) + '</code></pre>'
-            body = _code_disclosure(snippet, locator_html, status_html, labels)
+            if not verified or not edit_lines or Path(relative).suffix.lower() in DOCUMENT_EXTENSIONS:
+                return ""
+            title = escape(labels["edit_line"])
+            numbered = "".join(
+                f'<span class="line edit-line" title="{title}"><i aria-hidden="true">{number}</i>'
+                f'<span>{code[number - start]}</span></span>'
+                for number in edit_lines
+            )
+            snippet = f'<pre><code>{numbered}</code></pre>'
+            numbers = ", ".join(f"L{number}" for number in edit_lines)
+            source = _source_link(f"{source_file} · {numbers}", uri)
+            body = _code_disclosure(snippet, source, status_html, labels)
         else:
             body = excerpt + status_html
         return opening + body + "</figure>"
@@ -227,7 +238,7 @@ def _finding(item, cited, labels, work_types):
     if unknown:
         raise ValueError(f"Finding {item['id']} refers to unknown evidence: {', '.join(sorted(unknown))}")
     edit_lines = _edit_lines(item, cited)
-    evidence = "".join(cited[key].render_html(edit_lines.get(key, ())) for key in refs)
+    evidence = "".join(cited[key].render_html(edit_lines[key]) for key in refs if key in edit_lines)
     unresolved = sum(not cited[key].verified for key in refs)
     warning = f'<small class="unverified">{escape(labels["unverified"])} · {unresolved}</small>' if unresolved else ""
     if not refs:
