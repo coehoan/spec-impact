@@ -55,6 +55,15 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .citation figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 15px; color: var(--muted); font-size: 13px; }
 .source-meta, .citation-status { display: block; color: var(--muted); font-size: 12px; }
 .unverified { color: #8b411b; }
+.code-excerpt > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; width: fit-content; cursor: pointer; list-style: none; }
+.code-excerpt > summary::-webkit-details-marker { display: none; }
+.code-toggle { display: inline-flex; align-items: center; gap: 5px; color: var(--cobalt); font-size: 12px; font-weight: 650; }
+.code-excerpt > summary:hover .code-toggle { text-decoration: underline; text-underline-offset: 3px; }
+.code-toggle::before { content: ""; width: 0; height: 0; border-block: 3px solid transparent; border-left: 5px solid currentColor; }
+.code-excerpt .hide-code, .code-excerpt[open] .show-code { display: none; }
+.code-excerpt[open] .hide-code { display: inline; }
+.code-excerpt[open] .code-toggle::before { transform: rotate(90deg); }
+.code-location { margin-top: 5px; color: var(--muted); font-size: 13px; }
 pre { padding: 8px 10px; margin: 3px 0; max-width: 100%; overflow-x: auto; background: #f0f4fb; font: 13px/1.7 Consolas, "Courier New", monospace; color: #203653; }
 pre code { font: inherit; }
 .line { display: flex; width: max-content; min-width: 100%; }
@@ -63,7 +72,7 @@ pre code { font: inherit; }
 .check { color: var(--muted); }
 .check strong { display: block; color: var(--text); font-size: 13px; }
 .scope { margin: 28px 0 44px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); }
-.scope summary { width: fit-content; cursor: pointer; color: var(--text); font-size: 14px; font-weight: 650; }
+.scope > summary { width: fit-content; cursor: pointer; color: var(--text); font-size: 14px; font-weight: 650; }
 .scope dl { display: grid; gap: 10px; margin-top: 12px; }
 .scope dt, .scope h3 { font-size: 13px; color: var(--text); font-weight: 700; }
 .scope ul { margin: 0; padding-left: 1.3em; }
@@ -83,7 +92,7 @@ pre code { font: inherit; }
 @media print {
   body { background: white; font-size: 11pt; }
   main { padding: 0; }
-  .head, .filters, .hint, .expand { display: none; }
+  .head, .filters, .hint, .expand, .code-toggle { display: none; }
   .overview, .scope { margin: 0; padding: 12px 0; }
   .finding > summary { padding-block: 8px; }
   .body { padding: 0 8px 10px; }

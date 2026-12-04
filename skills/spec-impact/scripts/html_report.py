@@ -24,6 +24,7 @@ LABELS = {
         "baseline": "Baseline", "coverage": "Coverage", "limitations": "Limitations",
         "other": "Additional source evidence", "evidence": "Source evidence", "verified": "Excerpt verified",
         "unverified": "Excerpt unverified", "no_citations": "No source excerpt was available.",
+        "show_code": "Show code", "hide_code": "Hide code",
         "no_findings": "No findings recorded.", "visible": "Visible findings",
     },
     "ko": {
@@ -35,6 +36,7 @@ LABELS = {
         "baseline": "분석 기준", "coverage": "분석 범위", "limitations": "확인하지 못한 범위",
         "other": "추가 참고 근거", "evidence": "출처 근거", "verified": "원문 일치", "unverified": "원문 미검증",
         "no_citations": "인용할 원문을 확보하지 못했습니다.",
+        "show_code": "코드 보기", "hide_code": "코드 접기",
         "no_findings": "기록된 영향 항목이 없습니다.", "visible": "표시된 항목",
     },
 }
@@ -91,6 +93,15 @@ def _md_excerpt(text):
     return f"{fence}\n{text}{newline}{fence}"
 
 
+def _code_disclosure(excerpt, location, status, labels):
+    return (
+        '<details class="code-excerpt"><summary><span class="code-toggle">'
+        f'<span class="show-code">{escape(labels["show_code"])}</span>'
+        f'<span class="hide-code">{escape(labels["hide_code"])}</span>'
+        f'</span>{status}</summary><div class="code-location">{location}</div>{excerpt}</details>'
+    )
+
+
 def _cite(entry, result, manifest, base, labels):
     verified = result["status"] == "verified"
     kind = entry["kind"]
@@ -135,10 +146,15 @@ def _cite(entry, result, manifest, base, labels):
     if not verified:
         verdict += " · " + result["reason"]
     metadata_html = f'<span class="source-meta">{escape(metadata)}</span>' if metadata else ""
+    status_html = f'<span class="citation-status {status}">{escape(verdict)}</span>'
+    if kind == "code":
+        body = _code_disclosure(excerpt, locator_html, status_html, labels)
+        locator_html = ""
+    else:
+        body = excerpt + status_html
     markup = (
         f'<figure class="citation" data-evidence="{escape(entry["id"])}" data-status="{status}">'
-        f'<figcaption><span>{escape(caption)}</span>{locator_html}</figcaption>{metadata_html}{excerpt}'
-        f'<span class="citation-status {status}">{escape(verdict)}</span></figure>'
+        f'<figcaption><span>{escape(caption)}</span>{locator_html}</figcaption>{metadata_html}{body}</figure>'
     )
     heading = f'{entry["id"]} · {caption}' if caption != entry["id"] else caption
     description = "\n\n".join(_md_text(part) for part in (location, metadata, verdict) if part)

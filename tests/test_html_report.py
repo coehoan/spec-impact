@@ -93,7 +93,8 @@ class HtmlReportTests(unittest.TestCase):
         result = self.save()
         report = Path(result["report"])
         self.assertEqual(report.suffix, ".html")
-        page = ReportPage(report.read_text(encoding="utf-8"))
+        html = report.read_text(encoding="utf-8")
+        page = ReportPage(html)
         ids = [attrs["id"] for _, attrs in page.elements if "id" in attrs]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertIn(("a", "#finding-worker"),
@@ -104,6 +105,16 @@ class HtmlReportTests(unittest.TestCase):
         for expected in (self.quote, "Allow 20 seconds.", "Reader worker", self.analysis["coverage"],
                          self.analysis["findings"][0]["check"], self.note.name, self.source.name):
             self.assertIn(expected, raw_text)
+        code = html.split('data-evidence="setting"', 1)[1].split("</figure>", 1)[0]
+        caption, excerpt = code.split('<details class="code-excerpt">', 1)
+        self.assertNotIn("timeout.py · L1", caption)
+        summary, snippet = excerpt.split("</summary>", 1)
+        self.assertIn("Excerpt verified", summary)
+        self.assertNotIn("timeout.py · L1", summary)
+        self.assertIn("timeout.py · L1", snippet)
+        self.assertIn("<pre><code>", snippet)
+        document = html.split('data-evidence="policy"', 1)[1].split("</figure>", 1)[0]
+        self.assertIn("<blockquote>Allow 20 seconds.</blockquote>", document)
         for tag, attrs in page.elements:
             if tag in ("script", "img", "iframe", "link"):
                 self.assertFalse(attrs.get("src") or attrs.get("href"), attrs)

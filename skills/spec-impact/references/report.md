@@ -26,6 +26,8 @@ Use the user's language and write declarative findings for internal review. Leav
 | Required work or verification | State which behavior should change, where changes would apply, and how to verify the outcome. Identify any linked code cited for context whose behavior already meets the requirement. |
 | Citation checks | Record each locator and whether the helper verified its excerpt. For an unverified citation, record why. Keep the citation result separate from the impact assessment. |
 
+Code excerpts start collapsed in the HTML report. The citation label and verification status are visible when the finding is open. Select **Show code** to see the source location, link and excerpt.
+
 ## Analysis JSON
 
 Write the prose and graph labels in the user's language. The example below uses the code evidence ID `e1` and the requirement ID `d1` from the [manifest example](evidence-format.md). For a real analysis, supply the actual components, citations, repository revision and working tree state.
