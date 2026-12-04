@@ -3,11 +3,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from hashlib import sha256
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/spec-impact/scripts"))
+import documents
 from evidence import verify_manifest
 
 
@@ -110,33 +111,45 @@ class EvidenceTests(unittest.TestCase):
             ["unverified", "unverified"],
         )
 
-    def test_delegates_documents_and_keeps_verification_failures_per_item(self):
+    def test_document_cache_is_scoped_to_one_manifest_and_checks_each_fingerprint(self):
+        path = self.base / "policy.txt"
+        original = b"policy excerpt"
+        path.write_bytes(original)
         doc = {
             "id": "doc-1",
             "kind": "document",
             "source": "policy",
-            "sha256": "a" * 64,
-            "locator": {"page": 2},
+            "sha256": sha256(original).hexdigest(),
+            "locator": {"start": 1, "end": 1},
             "quote": "policy excerpt",
         }
-        checker = Mock(side_effect=[None, ValueError("source changed")])
-        modules = {"documents": SimpleNamespace(verify_document=checker)}
         manifest = {
             "roots": {"api": "repository"},
-            "sources": {"policy": "policy.pdf"},
-            "evidence": [doc, {**doc, "id": "doc-2"}, self.code()],
+            "sources": {"policy": "policy.txt", "alias": "./policy.txt"},
+            "evidence": [
+                {**doc, "id": "stale-first", "sha256": "a" * 64},
+                doc,
+                {**doc, "id": "doc-2", "source": "alias"},
+                {**doc, "id": "stale-last", "sha256": "b" * 64},
+                self.code(),
+            ],
         }
-        with patch.dict(sys.modules, modules):
-            result = verify_manifest(manifest, self.base)
+        with patch.object(Path, "read_bytes", autospec=True, side_effect=Path.read_bytes) as read:
+            with patch.object(documents, "_extract_bytes", wraps=documents._extract_bytes) as parse:
+                result = verify_manifest(manifest, self.base)
         self.assertFalse(result["verified"])
         self.assertEqual(
             [item["status"] for item in result["results"]],
-            ["verified", "unverified", "verified"],
+            ["unverified", "verified", "verified", "unverified", "verified"],
         )
-        checker.assert_called_with(
-            self.base / "policy.pdf", doc["sha256"], doc["locator"], doc["quote"]
-        )
-        self.assertEqual(result["results"][1]["reason"], "source changed")
+        read.assert_called_once_with(path.resolve())
+        parse.assert_called_once()
+        self.assertIn("fingerprint", result["results"][0]["reason"])
+        self.assertIn("fingerprint", result["results"][3]["reason"])
+
+        path.write_bytes(b"edited policy excerpt")
+        result = verify_manifest(manifest, self.base)
+        self.assertIn("fingerprint", result["results"][1]["reason"])
 
     def test_rejects_empty_or_malformed_manifest(self):
         for manifest in ([], {}, {"evidence": []}, {"evidence": "code-1"}):

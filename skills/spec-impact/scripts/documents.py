@@ -32,7 +32,11 @@ def _read_pdf(data, result):
     if reader.is_encrypted:
         result["limitations"].append("Encrypted PDF requires a decrypted copy.")
         return
+    if reader.root_object.get("/AcroForm"):
+        result["limitations"].append("PDF form field values are unavailable.")
     for number, page in enumerate(reader.pages, 1):
+        if page.get("/Annots"):
+            result["limitations"].append(f"Page {number}: annotations and form widgets are unavailable.")
         try:
             text = page.extract_text() or ""
         except Exception as error:
@@ -62,10 +66,14 @@ def _read_excel(data, result):
 
     workbook = load_workbook(BytesIO(data), keep_links=False)
     try:
+        for chart_sheet in workbook.chartsheets:
+            result["limitations"].append(f"Chart sheet {chart_sheet.title}: chart content is unavailable.")
         for sheet in workbook.worksheets:
             # Normal worksheets store loaded cells sparsely. Rectangle-based iteration
             # would visit empty coordinates between distant occupied cells.
             cells = sorted(sheet._cells.values(), key=lambda cell: (cell.row, cell.column))
+            if any(cell.comment is not None for cell in cells):
+                result["limitations"].append(f"Worksheet {sheet.title}: cell comments are unavailable.")
             run = []
             has_formulas = False
             for cell in cells:
@@ -103,7 +111,12 @@ def _read_slide_shapes(shapes, slide_number, result, group_path=()):
             locator["group"] = list(group_path)
         if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
             _read_slide_shapes(shape.shapes, slide_number, result, (*group_path, shape_number))
-        elif shape.has_table:
+            continue
+        if shape._element.xpath(".//a:blipFill"):
+            result["limitations"].append(
+                f"Slide {slide_number}, shape {shape_number}: background picture text requires OCR."
+            )
+        if shape.has_table:
             for row_number, row in enumerate(shape.table.rows, 1):
                 for column_number, cell in enumerate(row.cells, 1):
                     if not cell.is_spanned:
@@ -123,6 +136,24 @@ def _read_powerpoint(data, result):
 
     for slide_number, slide in enumerate(Presentation(BytesIO(data)).slides, 1):
         passage_count = len(result["passages"])
+        theme_background = False
+        for placement, element in (
+            ("slide", slide._element),
+            ("layout", slide.slide_layout._element),
+            ("master", slide.slide_layout.slide_master._element),
+        ):
+            picture_path = "./p:cSld/p:bg//a:blipFill"
+            if placement != "slide":
+                picture_path += " | ./p:cSld/p:spTree//a:blip"
+            theme_background |= bool(element.xpath("./p:cSld/p:bg/p:bgRef"))
+            if element.xpath(picture_path):
+                result["limitations"].append(
+                    f"Slide {slide_number}: {placement} background and inherited images require OCR."
+                )
+        if theme_background:
+            result["limitations"].append(
+                f"Slide {slide_number}: theme-referenced background images are unavailable."
+            )
         _read_slide_shapes(slide.shapes, slide_number, result)
         if passage_count == len(result["passages"]):
             result["limitations"].append(f"Slide {slide_number}: no extractable slide text.")
@@ -164,8 +195,10 @@ def _read_word(data, result):
         result["limitations"].append("Embedded images, text boxes, and objects are unavailable.")
     if document.element.xpath(".//w:sdt | .//w:ins | .//w:del"):
         result["limitations"].append("Content controls and tracked changes may contain unreadable text.")
-    if any(relation.reltype.rsplit("/", 1)[-1] in {"header", "footer", "footnotes", "endnotes"}
-           for relation in document.part.rels.values()):
+    related_parts = {relation.reltype.rsplit("/", 1)[-1] for relation in document.part.rels.values()}
+    if "comments" in related_parts:
+        result["limitations"].append("Word comments are unavailable.")
+    if related_parts & {"header", "footer", "footnotes", "endnotes"}:
         result["limitations"].append("Headers, footers, footnotes, and endnotes are unavailable.")
 
 
@@ -205,38 +238,62 @@ def _extract_bytes(data, extension, fingerprint):
     return result
 
 
+def _same_locator(candidate, locator):
+    if type(candidate) is not type(locator):
+        return False
+    if isinstance(candidate, dict):
+        return candidate.keys() == locator.keys() and all(
+            _same_locator(value, locator[key]) for key, value in candidate.items()
+        )
+    if isinstance(candidate, list):
+        return len(candidate) == len(locator) and all(
+            _same_locator(value, actual) for value, actual in zip(candidate, locator)
+        )
+    return candidate == locator
+
+
+class DocumentSource:
+    """A snapshot that checks identity before parsing and reuses extracted passages."""
+
+    def __init__(self, path: Path):
+        self._data = path.read_bytes()
+        self._extension = path.suffix.lower()
+        self._fingerprint = _sha256(self._data).hexdigest()
+        self._extracted = None
+
+    def extract(self) -> dict:
+        if self._extracted is None:
+            self._extracted = _extract_bytes(self._data, self._extension, self._fingerprint)
+            self._data = b""
+        return self._extracted
+
+    def verify(self, sha256: str, locator: dict, quote: str) -> None:
+        if not isinstance(locator, dict) or not locator:
+            raise ValueError("Document locator must be a nonempty object.")
+        if not isinstance(quote, str) or not quote.strip():
+            raise ValueError("Document quote must be nonempty text.")
+        if self._fingerprint != sha256:
+            raise ValueError("Document fingerprint differs from the recorded source.")
+
+        result = self.extract()
+        for passage in result["passages"]:
+            if _same_locator(passage["locator"], locator):
+                if " ".join(quote.split()) in passage["text"]:
+                    return
+                raise ValueError("Document quote does not match the text at the recorded locator.")
+        detail = " ".join(result["limitations"])
+        raise ValueError(f"Document locator has no extractable passage. {detail}".rstrip())
+
+
 def extract_document(path: Path) -> dict:
     """Return the fingerprint, ordered text passages, and extraction limitations."""
-    data = path.read_bytes()
-    return _extract_bytes(data, path.suffix.lower(), _sha256(data).hexdigest())
-
-
-def _same_locator(candidate, locator):
-    return (
-        candidate.keys() == locator.keys()
-        and all(type(value) == type(locator[key]) and value == locator[key]
-                for key, value in candidate.items())
-    )
+    return DocumentSource(path).extract()
 
 
 def verify_document(path: Path, sha256: str, locator: dict, quote: str) -> None:
     """Raise ValueError if the excerpt cannot be verified at its recorded location."""
-    if not isinstance(locator, dict) or not locator:
-        raise ValueError("Document locator must be a nonempty object.")
-    if not isinstance(quote, str) or not quote.strip():
-        raise ValueError("Document quote must be nonempty text.")
     try:
-        data = path.read_bytes()
+        source = DocumentSource(path)
     except OSError as error:
         raise ValueError(f"Could not read document: {error}") from error
-    fingerprint = _sha256(data).hexdigest()
-    if fingerprint != sha256:
-        raise ValueError("Document fingerprint differs from the recorded source.")
-    result = _extract_bytes(data, path.suffix.lower(), fingerprint)
-    for passage in result["passages"]:
-        if _same_locator(passage["locator"], locator):
-            if " ".join(quote.split()) in passage["text"]:
-                return
-            raise ValueError("Document quote does not match the text at the recorded locator.")
-    detail = " ".join(result["limitations"])
-    raise ValueError(f"Document locator has no extractable passage. {detail}".rstrip())
+    source.verify(sha256, locator, quote)

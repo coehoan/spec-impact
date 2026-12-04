@@ -47,7 +47,7 @@ def verify_code(manifest: dict, entry: dict, base: Path, quote: str) -> None:
         raise ValueError("quote does not match the source at the supplied line range")
 
 
-def verify_entry(manifest: dict, entry: dict, base: Path, ids: Counter) -> None:
+def verify_entry(manifest: dict, entry: dict, base: Path, ids: Counter, document_cache: dict) -> None:
     if not isinstance(entry, dict):
         raise ValueError("evidence item must be an object")
     identifier = required_text(entry, "id")
@@ -65,10 +65,18 @@ def verify_entry(manifest: dict, entry: dict, base: Path, ids: Counter) -> None:
         if not isinstance(locator, dict):
             raise ValueError("locator must be an object")
         try:
-            from documents import verify_document
+            from documents import DocumentSource
         except ImportError as exc:
             raise ValueError(f"document verification is unavailable ({exc})") from exc
-        verify_document(path, sha256, locator, quote)
+        if path not in document_cache:
+            try:
+                document_cache[path] = DocumentSource(path)
+            except OSError as error:
+                document_cache[path] = error
+        document = document_cache[path]
+        if isinstance(document, OSError):
+            raise ValueError(f"Could not read document: {document}") from document
+        document.verify(sha256, locator, quote)
     else:
         raise ValueError(f"unsupported evidence kind {kind!r}")
 
@@ -91,13 +99,14 @@ def verify_manifest(manifest: dict, base: Path) -> dict:
     ]
     counts = Counter(identifier for identifier in identifiers if isinstance(identifier, str))
     results = []
+    document_cache = {}
     for index, (entry, identifier) in enumerate(zip(entries, identifiers), start=1):
         result = {
             "id": identifier if isinstance(identifier, str) else None,
             "index": index,
         }
         try:
-            verify_entry(manifest, entry, base, counts)
+            verify_entry(manifest, entry, base, counts, document_cache)
         except (OSError, RuntimeError, ValueError) as exc:
             result.update(status="unverified", reason=str(exc))
         else:

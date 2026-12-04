@@ -7,9 +7,14 @@ import unittest
 
 from docx import Document
 from openpyxl import Workbook
+from openpyxl.chart import BarChart
+from openpyxl.comments import Comment
 from pptx import Presentation
+from pptx.oxml import parse_xml
+from pptx.oxml.ns import nsdecls
 from pptx.util import Inches
 from pypdf import PdfWriter
+from pypdf.annotations import Text
 from pypdf.generic import DictionaryObject, DecodedStreamObject, NameObject
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/spec-impact/scripts"))
@@ -48,9 +53,12 @@ class DocumentEvidenceTests(unittest.TestCase):
         stream.set_data(f"BT /F1 12 Tf 20 200 Td ({POLICY}) Tj ET".encode("ascii"))
         page[NameObject("/Contents")] = writer._add_object(stream)
         writer.add_blank_page(300, 300)
+        writer.add_annotation(0, Text(rect=(20, 20, 60, 60), text="Omitted reviewer note"))
         writer.write(path)
 
         result = self.check_quote(path, {"page": 1})
+        self.assertTrue(any("Page 1" in message and "annotations" in message
+                            for message in result["limitations"]))
         self.assertTrue(any("Page 2" in message for message in result["limitations"]))
         with self.assertRaisesRegex(ValueError, "locator"):
             verify_document(path, result["sha256"], {"page": 2}, POLICY)
@@ -74,11 +82,17 @@ class DocumentEvidenceTests(unittest.TestCase):
         sheet["D12"] = POLICY
         sheet["D13"] = POLICY.replace("paid", "trial")
         sheet["XFD1048576"] = "Far corner"
+        sheet["A1"].comment = Comment("Omitted cell note", "Reviewer")
+        chart_sheet = workbook.create_chartsheet("Charts")
+        chart_sheet.add_chart(BarChart())
         workbook.save(path)
 
         correct = {"sheet": sheet.title, "range": "C12:D12"}
         result = self.check_quote(path, correct)
         self.assertEqual(len(result["passages"]), 3)
+        self.assertTrue(any("cell comments" in message for message in result["limitations"]))
+        self.assertTrue(any("Charts" in message and "Chart" in message
+                            for message in result["limitations"]))
         with self.assertRaisesRegex(ValueError, "quote"):
             verify_document(path, result["sha256"], {"sheet": sheet.title, "range": "D13"}, POLICY)
 
@@ -103,6 +117,25 @@ class DocumentEvidenceTests(unittest.TestCase):
         self.check_quote(path, {"slide": 1, "group": [3], "shape": 1}, "Grouped text")
         self.check_quote(path, {"slide": 1, "shape": 2, "row": 1, "column": 1}, "Cancellation")
 
+    def test_slide_group_rejects_boolean_and_inherited_background_is_reported(self):
+        path = self.root / "grouped.pptx"
+        presentation = Presentation()
+        slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+        group = slide.shapes.add_group_shape()
+        group.shapes.add_textbox(0, 0, Inches(4), Inches(1)).text = "Grouped text"
+        background = slide.slide_layout.slide_master.background.fill
+        background.solid()
+        fill = background._xPr.xpath("./a:solidFill")[0]
+        fill.getparent().replace(fill, parse_xml(f'<a:blipFill {nsdecls("a")}><a:blip/></a:blipFill>'))
+        presentation.save(path)
+
+        result = extract_document(path)
+        with self.assertRaisesRegex(ValueError, "locator"):
+            verify_document(path, result["sha256"], {"slide": 1, "group": [True], "shape": 1},
+                            "Grouped text")
+        self.assertTrue(any("master" in message and "background" in message
+                            for message in result["limitations"]))
+
     def test_word_heading_table_layout_and_policy_edits(self):
         def write_edition(name, emphasis=False, quote=POLICY):
             path = self.root / name
@@ -110,7 +143,8 @@ class DocumentEvidenceTests(unittest.TestCase):
             document.add_heading("Cancellation policy", level=1)
             paragraph = document.add_paragraph()
             paragraph.add_run(quote[:12]).bold = emphasis
-            paragraph.add_run(quote[12:])
+            final_run = paragraph.add_run(quote[12:])
+            document.add_comment(final_run, text="Omitted reviewer note")
             document.add_table(rows=1, cols=1).cell(0, 0).text = "Cancellation"
             document.save(path)
             return path
@@ -125,6 +159,7 @@ class DocumentEvidenceTests(unittest.TestCase):
         self.check_quote(original, {**heading, "table": 1, "row": 1, "column": 1}, "Cancellation")
         self.assertNotEqual(before["sha256"], after["sha256"])
         self.assertEqual(before["passages"], after["passages"])
+        self.assertTrue(any("comments" in message for message in before["limitations"]))
         with self.assertRaisesRegex(ValueError, "fingerprint"):
             verify_document(layout, before["sha256"], locator, POLICY)
         with self.assertRaisesRegex(ValueError, "quote"):
