@@ -19,10 +19,36 @@ def parse_args():
     )
     save = commands.add_parser("save", help="Publish a report and its architecture snapshot")
     save.add_argument("workspace", type=Path)
-    save.add_argument("--report", type=Path, required=True)
+    save.add_argument("--analysis", type=Path, help="Structured analysis JSON for the HTML report")
+    save.add_argument("--manifest", type=Path, help="Evidence manifest JSON for --analysis")
+    save.add_argument("--report", type=Path, help="Publish an existing Markdown draft")
     save.add_argument("--architecture", type=Path, required=True)
     save.add_argument("--expected-generation", required=True, help="Value from project at run start")
     return parser.parse_args()
+
+
+def read_object(path: Path) -> dict:
+    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"Expected a JSON object in {path}")
+    return payload
+
+
+def save(args) -> dict:
+    from records import publish_report, save_record
+
+    if args.report is not None:
+        if args.analysis is not None or args.manifest is not None:
+            raise ValueError("--report cannot be combined with --analysis or --manifest")
+        return save_record(args.workspace, args.report, args.architecture, args.expected_generation)
+    if args.analysis is None or args.manifest is None:
+        raise ValueError("Supply both --analysis and --manifest for HTML, or --report for Markdown")
+
+    from html_report import render_report
+
+    manifest = args.manifest.resolve()
+    html = render_report(read_object(args.analysis), read_object(manifest), manifest.parent)
+    return publish_report(args.workspace, html, args.architecture, args.expected_generation, suffix=".html")
 
 
 def main():
@@ -45,11 +71,7 @@ def main():
 
             result = project_info(args.workspace)
         else:
-            from records import save_record
-
-            result = save_record(
-                args.workspace, args.report, args.architecture, args.expected_generation
-            )
+            result = save(args)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 1 if args.command == "verify" and not result["verified"] else 0
     except (OSError, ValueError, ImportError) as exc:

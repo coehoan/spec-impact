@@ -80,7 +80,7 @@ def _finish_pending_save(directory: Path) -> None:
         return
     pending = json.loads(journal.read_bytes())
     name = pending["report_name"]
-    if not re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{32}\.md", name):
+    if not re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{32}\.(?:md|html)", name):
         raise ValueError(f"Invalid report name in pending save: {journal}")
     reports_directory = directory / "reports"
     reports_directory.mkdir(exist_ok=True)
@@ -97,7 +97,8 @@ def _snapshot(directory: Path, *, initialized: bool = True) -> dict:
     architecture = directory / "architecture.md"
     has_architecture = initialized and architecture.is_file()
     reports = sorted(
-        (path for path in (directory / "reports").glob("*.md") if path.is_file()),
+        (path for path in (directory / "reports").glob("*")
+         if path.suffix.lower() in {".md", ".html"} and path.is_file()),
         reverse=True,
     ) if initialized else []
     # Report names distinguish runs even when successive architecture files
@@ -125,9 +126,17 @@ def project_info(workspace: Path) -> dict:
 
 
 def save_record(workspace: Path, report: Path, architecture: Path, expected_generation: str) -> dict:
+    """Publish an existing Markdown draft using the original save interface."""
+    return publish_report(workspace, _read_draft(report), architecture, expected_generation, suffix=".md")
+
+
+def publish_report(
+    workspace: Path, report_text: str, architecture: Path, expected_generation: str, *, suffix: str
+) -> dict:
     """Publish a report and its architecture update if the baseline still matches."""
+    if suffix not in {".md", ".html"}:
+        raise ValueError(f"Unsupported report suffix: {suffix}")
     directory = _project_directory(workspace)
-    report_text = _read_draft(report)
     architecture_text = _read_draft(architecture)
     directory.mkdir(parents=True, exist_ok=True)
     with _project_lock(directory):
@@ -136,7 +145,7 @@ def save_record(workspace: Path, report: Path, architecture: Path, expected_gene
             raise ValueError("Project generation changed. Read project records and reassess before saving.")
 
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        name = f"{timestamp}-{uuid4().hex}.md"
+        name = f"{timestamp}-{uuid4().hex}{suffix}"
         pending = {"report_name": name, "report": report_text, "architecture": architecture_text}
         _atomic_write(directory / ".pending", json.dumps(pending, ensure_ascii=False))
         _finish_pending_save(directory)

@@ -5,7 +5,7 @@ description: Assess how a change request, meeting note, or revised specification
 
 # spec-impact
 
-Investigate the requested change as an engineer reviewing the current project. Deliver an internal report in the user's language. Inspect the target projects read-only. Use the bundled helper to check citations and keep project records.
+Investigate the requested change as an engineer reviewing the current project. Deliver a standalone HTML report in the user's language, with a diagram of the affected flow and findings linked to source evidence. Inspect the target projects read-only.
 
 ## Start the investigation
 
@@ -29,4 +29,4 @@ Prepare one manifest with distinct source editions, repository roots and evidenc
 
 Follow [report.md](references/report.md) for the report and records workflow. Use findings such as **change required**, **verification only**, and **further confirmation required**, with a separate citation status. Use declarative internal prose; leave partner communications, effort estimates, size ratings, and scheduling to the user.
 
-Write the report and updated architecture to scratch files. Use `save WORKSPACE --report REPORT --architecture ARCH --expected-generation GENERATION`. If the generation changed, reopen the records, reconcile newer information and retry with the current generation. Return the saved report location and the most consequential finding or remaining uncertainty.
+Use the [analysis JSON format](references/report.md#analysis-json) to describe the findings and the actual components and connections you traced. Write that JSON and the updated architecture notes to scratch files. Pass the same evidence manifest to `save WORKSPACE --analysis ANALYSIS.json --manifest MANIFEST.json --architecture ARCH.md --expected-generation GENERATION`. The helper rechecks citations and renders the diagram, filters and expandable evidence into the saved HTML. If the generation changed, reopen the records, reconcile newer information and retry with the current generation. Return a link to the saved `.html` and the most consequential finding or remaining uncertainty.

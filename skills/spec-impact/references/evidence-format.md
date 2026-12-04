@@ -2,6 +2,8 @@
 
 Use one JSON object with a nonempty `evidence` array. Each citation needs a unique string `id`, a `kind`, and a nonempty `quote`. The optional `roots` and `sources` objects declare paths used by the corresponding citations. Absolute declaration paths are allowed. Relative declaration paths resolve against the manifest's directory.
 
+When preparing a report, add a `title` in the user's language that explains what each excerpt establishes, such as “Where checkout writes the fee”. The field is optional for older manifests. A finding references the citation by `id`. Keep the excerpt verbatim even when adding a descriptive title.
+
 - For `code`, give the `root` alias, the repository-relative file `path`, and the inclusive, one-based `start` and `end` line numbers. Copy the complete lines verbatim. The checker normalizes line endings and disregards a final line terminator.
 - For `document`, give the `source` alias, the lowercase hex `sha256` emitted by extraction, and a complete `locator` returned with the passage. The checker requires the same file bytes and looks for the quote as a case-sensitive substring of the passage. Runs of whitespace in both strings are treated as a single space. Give each original, revision, or converted copy its own source alias and fingerprint. Each verification run reads a document path once and checks every citation against that snapshot.
 

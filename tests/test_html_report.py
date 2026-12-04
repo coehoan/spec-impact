@@ -1,0 +1,171 @@
+"""Exercise the saved HTML as an offline report with independently verified evidence."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from hashlib import sha256
+from html.parser import HTMLParser
+from pathlib import Path
+
+
+SKILL = Path(__file__).resolve().parents[1] / "skills" / "spec-impact"
+
+
+class ReportPage(HTMLParser):
+    def __init__(self, markup):
+        super().__init__()
+        self.elements = []
+        self.words = []
+        self.feed(markup)
+
+    def handle_starttag(self, tag, attrs):
+        self.elements.append((tag, dict(attrs)))
+
+    def handle_data(self, data):
+        self.words.append(data)
+
+
+class HtmlReportTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.scratch = Path(temporary.name)
+        self.workspace = self.scratch / "reader"
+        self.workspace.mkdir()
+        self.source = self.workspace / "timeout.py"
+        self.quote = 'timeout = 10  # </script><img src="https://example.invalid/pixel">'
+        self.source.write_text(self.quote + "\n", encoding="utf-8")
+        self.note = self.scratch / "revision.txt"
+        self.note.write_bytes(b"Allow 20 seconds.\n")
+        self.manifest = {
+            "roots": {"reader": "reader"},
+            "sources": {"revised": "revision.txt"},
+            "evidence": [
+                {"id": "setting", "kind": "code", "root": "reader", "path": "timeout.py",
+                 "start": 1, "end": 1, "quote": self.quote},
+                {"id": "policy", "kind": "document", "source": "revised",
+                 "sha256": sha256(self.note.read_bytes()).hexdigest(),
+                 "locator": {"start": 1, "end": 1}, "quote": "Allow 20 seconds."},
+            ],
+        }
+        self.analysis = {
+            "language": "en", "title": "Reader timeout", "summary": "Extend the reading window.",
+            "request": "Double the reading window.", "baseline": "Local reader snapshot.",
+            "coverage": "Inspected the active worker timeout.",
+            "findings": [{
+                "id": "worker", "title": "Reader worker", "kind": "change",
+                "summary": "Increase the timeout.", "reason": "The worker currently stops early.",
+                "check": "Check behavior across the new time boundary.", "evidence": ["setting"],
+            }],
+            "diagram": {
+                "lanes": [{"id": "reader", "label": "Reading"}],
+                "nodes": [{"id": "timer", "lane": "reader", "column": 0,
+                           "label": "Timer", "finding": "worker"}],
+                "edges": [],
+            },
+        }
+
+    def cli(self, *arguments, status=0):
+        completed = subprocess.run(
+            [sys.executable, "-B", str(SKILL / "scripts/spec_impact.py"), *map(str, arguments)],
+            cwd=self.scratch, env={**os.environ, "SPEC_IMPACT_HOME": str(self.scratch / "history")},
+            capture_output=True, encoding="utf-8",
+        )
+        self.assertEqual(completed.returncode, status, completed.stderr + completed.stdout)
+        return json.loads(completed.stderr if status else completed.stdout)
+
+    def save(self, status=0):
+        model = self.scratch / "analysis.json"
+        evidence = self.scratch / "manifest.json"
+        arch = self.scratch / "arch.md"
+        model.write_text(json.dumps(self.analysis), encoding="utf-8")
+        evidence.write_text(json.dumps(self.manifest), encoding="utf-8")
+        arch.write_text("The reader owns the timeout.", encoding="utf-8")
+        info = self.cli("project", self.workspace)
+        return self.cli("save", self.workspace, "--analysis", model, "--manifest", evidence,
+                        "--architecture", arch, "--expected-generation", info["generation"],
+                        status=status)
+
+    def test_publishes_a_linked_offline_report_and_embeds_exact_source_text(self):
+        result = self.save()
+        report = Path(result["report"])
+        self.assertEqual(report.suffix, ".html")
+        page = ReportPage(report.read_text(encoding="utf-8"))
+        ids = [attrs["id"] for _, attrs in page.elements if "id" in attrs]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertIn(("a", "#finding-worker"),
+                      [(tag, attrs.get("href")) for tag, attrs in page.elements])
+        self.assertIn("finding-worker", ids)
+        self.assertIn("svg", [tag for tag, _ in page.elements])
+        raw_text = "".join(page.words)
+        for expected in (self.quote, "Allow 20 seconds.", "Reader worker", self.analysis["coverage"],
+                         self.analysis["findings"][0]["check"], self.note.name, self.source.name):
+            self.assertIn(expected, raw_text)
+        for tag, attrs in page.elements:
+            if tag in ("script", "img", "iframe", "link"):
+                self.assertFalse(attrs.get("src") or attrs.get("href"), attrs)
+        self.assertIn(str(report), self.cli("project", self.workspace)["reports"])
+        self.assertEqual(list(self.workspace.iterdir()), [self.source])
+
+    def test_save_rechecks_modified_source_and_displays_mismatch(self):
+        self.source.write_text("timeout = 90\n", encoding="utf-8")
+        result = self.save()
+        page = ReportPage(Path(result["report"]).read_text(encoding="utf-8"))
+        self.assertIn("quote does not match", "".join(page.words))
+        self.assertFalse(any(attrs.get("href", "").endswith("/timeout.py")
+                             for _, attrs in page.elements))
+
+    def test_unknown_finding_evidence_does_not_publish_or_advance_generation(self):
+        self.analysis["findings"][0]["evidence"] = ["absent"]
+        before = self.cli("project", self.workspace)
+        self.assertIn("error", self.save(status=2))
+        self.assertEqual(before, self.cli("project", self.workspace))
+
+    def test_diagram_cannot_silently_omit_a_known_affected_component(self):
+        del self.analysis["diagram"]["nodes"][0]["finding"]
+        self.assertIn("worker", self.save(status=2)["error"])
+        self.assertEqual(self.cli("project", self.workspace)["reports"], [])
+
+    def test_original_and_revised_excel_cells_retain_edition_and_locator(self):
+        from openpyxl import Workbook
+
+        citations = []
+        for edition, row, seconds in (("original", 2, 10), ("revised", 4, 20)):
+            book = Workbook()
+            sheet = book.active
+            sheet.title = "Limits"
+            sheet.cell(row, 1, "Timeout")
+            sheet.cell(row, 2, seconds)
+            file = self.scratch / f"{edition}.xlsx"
+            book.save(file)
+            book.close()
+            extracted = self.cli("extract", file)
+            passage, = extracted["passages"]
+            self.manifest["sources"][edition] = file.name
+            citations.append({"id": edition, "kind": "document", "source": edition,
+                              "sha256": extracted["sha256"], "locator": passage["locator"],
+                              "quote": passage["text"]})
+        self.manifest["evidence"].extend(citations)
+        self.analysis["findings"][0]["evidence"].extend(["original", "revised"])
+        path = Path(self.save()["report"])
+        page = ReportPage(path.read_text(encoding="utf-8"))
+        for citation, cell_range in zip(citations, ("A2:B2", "A4:B4"), strict=True):
+            for item in (citation["sha256"], cell_range, f"{citation['source']}.xlsx"):
+                self.assertIn(item, "".join(page.words))
+            self.assertTrue(any(attrs.get("data-evidence") == citation["id"]
+                                and attrs.get("data-status") == "verified"
+                                for _, attrs in page.elements))
+
+    def test_unavailable_sources_keep_the_limitation_without_inventing_a_graph(self):
+        self.analysis["findings"] = []
+        self.analysis["diagram"] = {"lanes": [], "nodes": [], "edges": []}
+        self.manifest = {"evidence": []}
+        self.assertIn("error", self.save(status=2))
+        self.analysis["limitations"] = ["No readable source was provided."]
+        path = Path(self.save()["report"])
+        page = ReportPage(path.read_text(encoding="utf-8"))
+        self.assertIn(self.analysis["limitations"][0], "".join(page.words))
+        self.assertNotIn("svg", [tag for tag, _ in page.elements])

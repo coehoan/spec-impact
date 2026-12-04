@@ -5,9 +5,13 @@
 1. Run the installed helper with "project WORKSPACE" for the canonical primary workspace. Read the returned architecture file and relevant reports. Keep the returned generation for this investigation. Treat earlier conclusions as leads and verify them against the current sources.
 2. Record the canonical paths, Git commits when present, and working tree states of the primary workspace and any additional named roots. Identify branch changes, staged and unstaged edits, and untracked source and configuration. For Git repositories, inspect "git status --short --untracked-files=all" and relevant changes in both the index and working tree.
 3. Rediscover executable components from current entry points, build and deployment configuration, routes, workers, schedules, and consumer registrations. Include newly added and untracked components in that discovery even when earlier citations still match. Recheck changed citations and the evidence connecting producers, consumers, and independent implementations of the rule.
-4. Draft the report and architecture notes as nonempty UTF-8 files in scratch space. The architecture notes record the current components, entry points, relevant data or event contracts, and coverage gaps. Run "save WORKSPACE --report FILE --architecture FILE --expected-generation GENERATION" using the generation obtained at the start. If the generation changed, read the newer records and reconcile them with the evidence before making a new save attempt.
+4. In scratch space, write the analysis JSON described below, the [evidence manifest](evidence-format.md), and UTF-8 Markdown architecture notes. In the notes, record current components, entry points, relevant data or event contracts, and coverage gaps. Run the following with the generation obtained at the start. If the generation changed, read the newer records and reconcile them with the evidence before retrying.
 
-Records live in the user's home under ".spec-impact/projects/<project-id>/". Each save adds a report under "reports/" and publishes the current "architecture.md". The record commands recover a save interrupted after it staged both documents.
+```text
+python /path/to/skill/scripts/spec_impact.py save WORKSPACE --analysis ANALYSIS.json --manifest MANIFEST.json --architecture ARCH.md --expected-generation GENERATION
+```
+
+Return a link to the `report` path from the command. Each run writes a self-contained HTML file under `~/.spec-impact/projects/<project-id>/reports/` and publishes the current `architecture.md`. The HTML contains the excerpts and their verification status at save time. Local source links open files on the machine where the analysis ran. When reusing an HTML record, read the findings, including the collapsed evidence, and the baseline and coverage. Earlier Markdown records are still listed by `project`.
 
 ## Report fields
 
@@ -21,3 +25,47 @@ Use the user's language and write declarative findings for internal review. Leav
 | Requirement and evidence | Cite the applicable source wording and locator. Cite repository-relative paths and one-based line ranges for code. For indirect dependencies, cite both ends and identify the field, table, event binding, call path, or condition that establishes the relationship. For an inaccessible external consumer, cite the visible boundary and state when its unknown behavior could affect the outcome. |
 | Required work or verification | State which behavior should change, where changes would apply, and how to verify the outcome. Identify any linked code cited for context whose behavior already meets the requirement. |
 | Citation checks | Record each locator and whether the helper verified its excerpt. For an unverified citation, record why. Keep the citation result separate from the impact assessment. |
+
+## Analysis JSON
+
+Write the prose and graph labels in the user's language. The example below uses the code evidence ID `e1` and the requirement ID `d1` from the [manifest example](evidence-format.md). For a real analysis, supply the actual components, citations, repository revision and working tree state.
+
+Set `language` to a language tag such as `ko` or `en`. Built-in controls are available in Korean and English. For another language, the optional `labels` object can override the English interface text using the keys in `scripts/html_report.py`'s `LABELS` table.
+
+```json
+{
+  "language": "en",
+  "title": "Lower the free shipping threshold",
+  "summary": "The checkout fee changes for orders from KRW 30,000 through 49,999.",
+  "request": "Standard shipping is free for orders of KRW 30,000 or more.",
+  "baseline": "shop, local source snapshot. The fee calculation was inspected in src/shipping.py.",
+  "coverage": "Traced the subtotal into the standard shipping calculation.",
+  "limitations": ["The carrier's billing rules were unavailable."],
+  "findings": [
+    {
+      "id": "checkout",
+      "kind": "change",
+      "title": "Checkout",
+      "summary": "Lower the threshold applied to the subtotal.",
+      "reason": "The current calculation charges KRW 3,000 below KRW 50,000.",
+      "check": "Check totals of KRW 29,999 and 30,000. The expected fees are KRW 3,000 and zero.",
+      "evidence": ["d1", "e1"]
+    }
+  ],
+  "diagram": {
+    "title": "Shipping fee calculation",
+    "lanes": [{"id": "order", "label": "Order"}],
+    "nodes": [
+      {"id": "subtotal", "lane": "order", "column": 0, "label": "Subtotal"},
+      {"id": "fee", "lane": "order", "column": 1, "label": "Shipping fee", "finding": "checkout"}
+    ],
+    "edges": [{"from": "subtotal", "to": "fee", "label": "subtotal"}]
+  }
+}
+```
+
+- Use `change` for an edit, `verify` for behavior that needs a regression check, and `confirm` for an unresolved dependency. Each finding names the behavior, explains the assessment, gives a concrete check, and references evidence IDs from the manifest. For indirect effects, include evidence for both ends. If even the local boundary is unavailable, explain the gap in the finding and in `limitations`.
+- Use short, unique identifiers for findings, lanes, and nodes. Start each ID with an ASCII letter and continue with letters, digits, underscores or hyphens. Give each `change` or `verify` finding at least one node whose `finding` matches its ID. A node can stand alone if no connection is known. Multiple nodes may lead to the same finding. A context node, such as a shared table, can omit the finding link.
+- Group nodes by the actual workflow or service boundary. Assign zero-based columns in reading order. An edge represents a traced relationship between node IDs. Label it with the relevant stored field, event or contract when that explains an otherwise indirect effect. Stop at the visible external boundary. Keep labels short and put detailed reasoning in the linked finding.
+- Include `findings` and the three diagram arrays even if they are empty. When evidence is unavailable, explain the limitation and show only established relationships. If the inspected change has no observable runtime impact, describe the coverage and cite the evidence supporting that conclusion. The helper also displays manifest citations that are independent of an individual finding, such as an original meeting note.
+- If no excerpt could be obtained, use `{"evidence": []}` and state what was unavailable in `limitations`. The standalone verifier flags an empty manifest. The HTML save accepts it for an explicitly limited assessment. A finding without any evidence IDs must have kind `confirm`.

@@ -1,0 +1,266 @@
+"""Render a source-checked, self-contained spec-impact report."""
+
+from collections import Counter
+from dataclasses import dataclass
+from html import escape
+import json
+from pathlib import Path
+import re
+from urllib.parse import urlsplit
+
+from evidence import declared_path, lines, required_text, verify_manifest
+from report_diagram import render_diagram
+
+
+ASSETS = Path(__file__).resolve().parent.parent / "assets"
+KINDS = ("change", "verify", "confirm")
+LABELS = {
+    "en": {
+        "report": "Change impact report", "diagram": "Impact diagram", "legend": "Diagram legend",
+        "findings": "Findings and evidence", "hint": "Expand a finding to see the evidence",
+        "filters": "Filter by assessment", "all": "All", "change": "Change required",
+        "verify": "Verification only", "confirm": "Further confirmation required",
+        "check": "What to verify", "scope": "Request and analysis scope", "request": "Original request",
+        "baseline": "Baseline", "coverage": "Coverage", "limitations": "Limitations",
+        "other": "Additional source evidence", "verified": "Excerpt verified",
+        "unverified": "Excerpt unverified", "no_citations": "No source excerpt was available.",
+        "no_findings": "No findings recorded.", "visible": "Visible findings",
+    },
+    "ko": {
+        "report": "변경 영향 분석 보고서", "diagram": "영향 범위 다이어그램", "legend": "도형 범례",
+        "findings": "판단과 근거", "hint": "항목을 펼쳐 근거 보기",
+        "filters": "판단별 필터", "all": "전체", "change": "수정 필요",
+        "verify": "검증만 필요", "confirm": "추가 확인 필요",
+        "check": "확인할 동작", "scope": "요청 원문과 분석 범위", "request": "요청 원문",
+        "baseline": "분석 기준", "coverage": "분석 범위", "limitations": "확인하지 못한 범위",
+        "other": "추가 참고 근거", "verified": "원문 일치", "unverified": "원문 미검증",
+        "no_citations": "인용할 원문을 확보하지 못했습니다.",
+        "no_findings": "기록된 영향 항목이 없습니다.", "visible": "표시된 항목",
+    },
+}
+
+
+def _list(value, field):
+    if not isinstance(value, list):
+        raise ValueError(f"{field} must be an array")
+    return value
+
+
+def _text_list(value, field):
+    items = _list(value, field)
+    if any(not isinstance(text, str) or not text.strip() for text in items):
+        raise ValueError(f"{field} must contain non-empty strings")
+    return items
+
+
+def _labels(analysis):
+    language = required_text(analysis, "language")
+    if not re.fullmatch(r"[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*", language):
+        raise ValueError("language must be a language tag such as en, ko or ko-KR")
+    labels = LABELS.get(language.lower().split("-")[0], LABELS["en"]).copy()
+    overrides = analysis.get("labels", {})
+    if not isinstance(overrides, dict):
+        raise ValueError("labels must be an object")
+    for key in overrides:
+        if key not in labels:
+            raise ValueError(f"Unknown label: {key}")
+        labels[key] = required_text(overrides, key)
+    return language, labels
+
+
+def _file_uri(path):
+    uri = path.as_uri()
+    return uri if not urlsplit(uri).netloc else None
+
+
+@dataclass(frozen=True)
+class Citation:
+    html: str
+    verified: bool
+
+
+def _cite(entry, result, manifest, base, labels):
+    verified = result["status"] == "verified"
+    kind = entry["kind"]
+    metadata = ""
+    uri = None
+    if kind == "code":
+        root = entry.get("root", "?")
+        relative = entry.get("path", "?")
+        start, end = entry.get("start"), entry.get("end")
+        location = f"{root}/{relative}"
+        if type(start) is int and type(end) is int:
+            location += f" · L{start}" + (f"–L{end}" if end != start else "")
+        if verified:
+            root_path = declared_path(manifest, "roots", root, base)
+            path = (root_path / relative).resolve()
+            if path.is_relative_to(root_path):
+                uri = _file_uri(path)
+        # A failed match still displays the submitted quote, explicitly marked below.
+        # Only exact ranges give trustworthy line numbers inside that excerpt.
+        numbered = []
+        for offset, line in enumerate(lines(entry["quote"])):
+            number = f'<i aria-hidden="true">{start + offset}</i>' if verified else ""
+            numbered.append(f'<span class="line">{number}<span>{escape(line)}</span></span>')
+        excerpt = '<pre><code>' + "".join(numbered) + '</code></pre>'
+    else:
+        source = entry.get("source", "?")
+        declared = manifest.get("sources", {})
+        filename = declared.get(source) if isinstance(declared, dict) and isinstance(source, str) else None
+        location = f"{source} · {filename}" if isinstance(filename, str) else str(source)
+        locator = json.dumps(entry.get("locator"), ensure_ascii=False, separators=(", ", ": "))
+        fingerprint = str(entry.get("sha256", "?"))
+        metadata = f'<span class="source-meta">{escape(locator)} · SHA-256 {escape(fingerprint)}</span>'
+        if verified:
+            uri = _file_uri(declared_path(manifest, "sources", source, base))
+        excerpt = f'<blockquote>{escape(entry["quote"])}</blockquote>'
+    locator_html = escape(location)
+    if uri:
+        locator_html = f'<a href="{escape(uri)}" target="_blank" rel="noopener noreferrer">{locator_html} ↗</a>'
+    status = "verified" if verified else "unverified"
+    caption = escape(entry.get("title") or entry["id"])
+    verdict = escape(labels[status])
+    if not verified:
+        verdict += " · " + escape(result["reason"])
+    markup = (
+        f'<figure class="citation" data-evidence="{escape(entry["id"])}" data-status="{status}">'
+        f'<figcaption><span>{caption}</span>{locator_html}</figcaption>{metadata}{excerpt}'
+        f'<span class="citation-status {status}">{verdict}</span></figure>'
+    )
+    return Citation(markup, verified)
+
+
+def _citations(manifest, base, labels):
+    entries = _list(manifest.get("evidence"), "manifest.evidence")
+    ids = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError("Evidence must be an object")
+        key = required_text(entry, "id")
+        if key in ids:
+            raise ValueError(f"Duplicate evidence ID: {key}")
+        ids.add(key)
+        if required_text(entry, "kind") not in ("code", "document"):
+            raise ValueError("Evidence kind must be code or document")
+        required_text(entry, "quote")
+        if "title" in entry:
+            required_text(entry, "title")
+    if not entries:
+        return {}
+    results = verify_manifest(manifest, base)["results"]
+    return {e["id"]: _cite(e, r, manifest, base, labels) for e, r in zip(entries, results, strict=True)}
+
+
+def _finding(item, cited, labels):
+    refs = item["evidence"]
+    if len(refs) != len(set(refs)):
+        raise ValueError(f"Finding {item['id']} repeats an evidence ID")
+    unknown = set(refs).difference(cited)
+    if unknown:
+        raise ValueError(f"Finding {item['id']} refers to unknown evidence: {', '.join(sorted(unknown))}")
+    evidence = "".join(cited[key].html for key in refs)
+    unresolved = sum(not cited[key].verified for key in refs)
+    warning = f'<small class="unverified">{escape(labels["unverified"])} · {unresolved}</small>' if unresolved else ""
+    if not refs:
+        evidence = f'<p class="unverified">{escape(labels["no_citations"])}</p>'
+    kind = item["kind"]
+    return (
+        f'<details class="finding" id="finding-{item["id"]}" data-kind="{kind}"><summary>'
+        f'<span class="status {kind}">{escape(labels[kind])}</span><span class="location">'
+        f'<strong>{escape(item["title"])}</strong><span>{escape(item["summary"])}</span>{warning}</span>'
+        '<span class="expand" aria-hidden="true"></span></summary><div class="body">'
+        f'<p>{escape(item["reason"])}</p>{evidence}<p class="check"><strong>{escape(labels["check"])}</strong>'
+        f'{escape(item["check"])}</p></div></details>'
+    )
+
+
+def _findings(analysis, cited, limitations, labels):
+    items = _list(analysis.get("findings"), "findings")
+    finding_ids = set()
+    used_evidence = set()
+    rows = []
+    counts = Counter(all=len(items))
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Each finding must be an object")
+        key = required_text(item, "id")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", key) or key in finding_ids:
+            raise ValueError(f"Invalid or duplicate finding ID: {key}")
+        finding_ids.add(key)
+        kind = required_text(item, "kind")
+        if kind not in KINDS:
+            raise ValueError(f"Unknown finding kind: {kind}")
+        for field in ("title", "summary", "reason", "check"):
+            required_text(item, field)
+        refs = _text_list(item.get("evidence"), "finding.evidence")
+        if not refs and (kind != "confirm" or not limitations):
+            raise ValueError("A finding needs citations or an explicit confirmation limitation")
+        used_evidence.update(refs)
+        counts[kind] += 1
+        rows.append(_finding(item, cited, labels))
+    if not rows:
+        return f'<p class="empty">{escape(labels["no_findings"])}</p>', used_evidence
+    buttons = []
+    for kind in ("all", *KINDS):
+        pressed = "true" if kind == "all" else "false"
+        disabled = " disabled" if not counts[kind] else ""
+        buttons.append(
+            f'<button type="button" data-filter="{kind}" aria-pressed="{pressed}"{disabled}>'
+            f'{escape(labels[kind])}<b>{counts[kind]}</b></button>'
+        )
+    return (
+        f'<nav class="filters" aria-label="{escape(labels["filters"])}">{"".join(buttons)}</nav>'
+        f'<div class="list">{"".join(rows)}</div>', used_evidence
+    )
+
+
+def render_report(analysis: dict, manifest: dict, base: Path) -> str:
+    """Resolve manifest sources relative to base and return portable, offline HTML."""
+    if not isinstance(analysis, dict) or not isinstance(manifest, dict):
+        raise ValueError("Analysis and manifest must be JSON objects")
+    for key in ("title", "summary", "request", "baseline", "coverage"):
+        required_text(analysis, key)
+    language, labels = _labels(analysis)
+    limitations = _text_list(analysis.get("limitations", []), "limitations")
+    cited = _citations(manifest, base, labels)
+    if not cited and not limitations:
+        raise ValueError("A report without evidence must explain its limitations")
+    rows, used = _findings(analysis, cited, limitations, labels)
+    if not analysis["findings"] and not limitations and not any(item.verified for item in cited.values()):
+        raise ValueError("An assessment without findings or verified evidence must explain its limitations")
+    diagram = analysis.get("diagram")
+    if not isinstance(diagram, dict):
+        raise ValueError("diagram must be an object")
+    chart = render_diagram(diagram, analysis["findings"], labels)
+    mapped = {node.get("finding") for node in diagram["nodes"]}
+    for finding in analysis["findings"]:
+        if finding["kind"] in ("change", "verify") and finding["id"] not in mapped:
+            raise ValueError(f"Add a diagram node linked to finding {finding['id']!r}; an isolated node is valid")
+
+    context = "".join(
+        f'<div><dt>{escape(labels[key])}</dt><dd>{escape(analysis[key])}</dd></div>'
+        for key in ("request", "baseline", "coverage")
+    )
+    if limitations:
+        listing = "".join(f"<li>{escape(text)}</li>" for text in limitations)
+        context += f'<div><dt>{escape(labels["limitations"])}</dt><dd><ul>{listing}</ul></dd></div>'
+    extra = "".join(item.html for key, item in cited.items() if key not in used)
+    if extra:
+        extra = f'<h3>{escape(labels["other"])}</h3>' + extra
+    hint = f'<span class="hint">{escape(labels["hint"])}</span>' if analysis["findings"] else ""
+    open_scope = "" if analysis["findings"] else " open"
+    style = "\n".join((ASSETS / sheet).read_text(encoding="utf-8") for sheet in ("report.css", "diagram.css"))
+    script = (ASSETS / "report.js").read_text(encoding="utf-8")
+    title = escape(analysis["title"])
+    return f"""<!doctype html>
+<html lang="{escape(language)}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · spec-impact</title>
+<style>{style}</style></head><body>
+<header class="head"><div class="top"><span class="brand">spec-impact</span><span class="edition">{escape(labels["report"])}</span></div></header>
+<main><section class="overview"><h1>{title}</h1><p>{escape(analysis["summary"])}</p></section>
+{chart}
+<section class="impact"><div class="sectionhead"><h2>{escape(labels["findings"])}</h2>{hint}</div>
+{rows}<div id="announce" class="sr" aria-live="polite" data-label="{escape(labels["visible"])}"></div></section>
+<details class="scope"{open_scope}><summary>{escape(labels["scope"])}</summary><dl>{context}</dl>{extra}</details></main>
+<script>{script}</script></body></html>
+"""

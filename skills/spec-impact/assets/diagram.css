@@ -1,0 +1,86 @@
+.diagram-section {
+  margin: 0 0 30px;
+  overflow: hidden;
+  border: 1px solid #cad8ed;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.diagram-section h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 13px 16px 3px;
+  color: #162b4d;
+  font-size: 17px;
+  font-weight: 720;
+  letter-spacing: -.03em;
+}
+
+.diagram-section h2::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 2px solid #295bdf;
+  border-radius: 50%;
+  background: #295bdf;
+  box-shadow: inset 0 0 0 2px #fff;
+}
+
+.flow-view { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; }
+.diagram-scroll { overflow-x: auto; padding: 5px 0 7px; scrollbar-width: thin; }
+.impact-diagram { display: block; max-width: none; margin-inline: auto; font-family: Inter, "Malgun Gothic", sans-serif; }
+.impact-diagram .workflow-band rect { fill: #f1f6ff; stroke: #d9e5f6; stroke-width: 1; }
+.impact-diagram .workflow-band:nth-child(3n + 2) rect { fill: #f8faff; }
+.impact-diagram .workflow-band:nth-child(3n) rect { fill: #f5f7fb; stroke: #dfe6ef; }
+.impact-diagram .workflow-band.is-active rect { fill: #ebf2ff; }
+.impact-diagram .workflow-band text { fill: #536c96; font-size: 11.5px; font-weight: 650; }
+.impact-diagram .edges { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.impact-diagram .edges .edge-gray { stroke: #8092af; stroke-width: 1.4; }
+.impact-diagram .edges .edge-blue { stroke: #285ae4; stroke-width: 2.2; }
+.impact-diagram.has-active .edges path:not(.connected) { opacity: .25; }
+.impact-diagram .edge-name { font-size: 10.4px; fill: #546785; paint-order: stroke; stroke: #f6f9ff; stroke-width: 3px; stroke-linejoin: round; }
+.impact-diagram .shell { fill: #fff; stroke: #a9b9d0; stroke-width: 1.25; }
+.impact-diagram .n-change .shell { fill: #2658d9; stroke: #204fc9; }
+.impact-diagram .n-verify .shell { fill: #eff4ff; stroke: #99adcf; }
+.impact-diagram .n-confirm .shell { stroke-dasharray: 4 3; }
+.impact-diagram .node-name { fill: #263955; font-size: 12.2px; font-weight: 600; letter-spacing: -.02em; }
+.impact-diagram .node-icon { fill: none; stroke: #5f7395; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+.impact-diagram .n-change .node-name { fill: #fff; }
+.impact-diagram .n-change .node-icon { stroke: #eaf1ff; }
+.impact-diagram a { cursor: pointer; text-decoration: none; }
+.diagram-scroll, .impact-diagram .part { -webkit-tap-highlight-color: transparent; }
+.diagram-scroll:focus, .impact-diagram a:focus { outline: none; }
+.impact-diagram a:focus-visible .node-name, .diagram-scroll:focus-visible .workflow-band text {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.diagram-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 15px;
+  padding: 7px 16px;
+  border-top: 1px solid #e3eaf7;
+  background: #f8faff;
+  color: #41516a;
+  font-size: 11.5px;
+}
+
+.diagram-key span { display: inline-flex; align-items: center; gap: 5px; }
+.diagram-key i { width: 12px; height: 8px; border: 1px solid #70809b; border-radius: 2px; }
+.diagram-key .key-change { background: #2456dc; border-color: #2456dc; }
+.diagram-key .key-verify { background: #eff4ff; }
+.diagram-key .key-confirm { border-style: dashed; }
+
+@media print {
+  .diagram-section { break-inside: avoid; }
+  .diagram-scroll { overflow: visible; }
+  .impact-diagram { max-width: 100%; height: auto; }
+  .impact-diagram .n-change .shell { fill: #fff; stroke: #204fc9; stroke-width: 2; }
+  .impact-diagram .n-change .node-name { fill: #162b4d; }
+  .impact-diagram .n-change .node-icon { stroke: #1846b0; }
+}

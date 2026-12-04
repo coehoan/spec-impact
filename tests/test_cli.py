@@ -63,6 +63,57 @@ class CommandLineTests(unittest.TestCase):
         self.assertIn(saved["report"], self.run_cli("project", self.workspace)["reports"])
         self.assertEqual(list(self.workspace.iterdir()), [])
 
+    def test_save_requires_a_matching_report_input_pair(self):
+        original = self.run_cli("project", self.workspace)
+        base = ("save", self.workspace, "--architecture", "arch.md",
+                "--expected-generation", original["generation"])
+        for options in [(), ("--analysis", "analysis.json"), ("--manifest", "manifest.json"),
+                        ("--report", "draft.md", "--analysis", "analysis.json"),
+                        ("--report", "draft.md", "--manifest", "manifest.json")]:
+            with self.subTest(options=options):
+                error = self.run_cli(*base, *options, status=2)
+                self.assertIn("--manifest", error["error"])
+        self.assertEqual(self.run_cli("project", self.workspace), original)
+
+    def test_save_html_from_bom_drafts_resolves_evidence_beside_manifest(self):
+        source = self.workspace / "seat_limit.py"
+        source.write_text("MAX_SEATS = 12\n", encoding="utf-8")
+        drafts = self.scratch / "drafts"
+        drafts.mkdir()
+        analysis = drafts / "analysis.json"
+        analysis.write_text(json.dumps({
+            "language": "en", "title": "Raise the seat limit", "summary": "Allow twenty seats.",
+            "request": "Raise the limit to twenty.", "baseline": "Local snapshot.",
+            "coverage": "Reservation service.", "limitations": [],
+            "findings": [{
+                "id": "limit", "kind": "change", "title": "Reservation limit",
+                "summary": "Update the limit.", "reason": "Twelve seats are currently allowed.",
+                "check": "Reserve twenty seats.", "evidence": ["line"],
+            }],
+            "diagram": {
+                "lanes": [{"id": "api", "label": "Reservations"}],
+                "nodes": [{"id": "reserve", "lane": "api", "column": 0,
+                           "label": "Reservation API", "finding": "limit"}],
+                "edges": [],
+            },
+        }), encoding="utf-8-sig")
+        manifest = drafts / "evidence.json"
+        manifest.write_text(json.dumps({
+            "roots": {"service": "../example"},
+            "evidence": [{"id": "line", "kind": "code", "root": "service", "path": source.name,
+                          "start": 1, "end": 1, "quote": "MAX_SEATS = 12"}],
+        }), encoding="utf-8-sig")
+        architecture = drafts / "architecture.md"
+        architecture.write_text("One service.", encoding="utf-8")
+        generation = self.run_cli("project", self.workspace)["generation"]
+        saved = self.run_cli("save", self.workspace, "--analysis", analysis, "--manifest", manifest,
+                             "--architecture", architecture, "--expected-generation", generation)
+        report = Path(saved["report"])
+        self.assertEqual(report.suffix, ".html")
+        self.assertIn(source.as_uri(), report.read_text(encoding="utf-8"))
+        self.assertEqual(self.run_cli("project", self.workspace)["reports"], [str(report)])
+        self.assertEqual(list(self.workspace.iterdir()), [source])
+
     def test_bad_manifest_is_a_structured_error(self):
         broken = self.scratch / "bad.json"
         broken.write_text("{bad", encoding="utf-8")

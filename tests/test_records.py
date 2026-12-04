@@ -1,3 +1,4 @@
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -111,6 +112,28 @@ records.save_record(*(Path(value) for value in sys.argv[1:4]), sys.argv[4])
         self.assertEqual(Path(resumed["reports"][0]).read_bytes(), self.report.read_bytes())
         self.assertEqual(Path(resumed["architecture"]).read_bytes(), self.architecture.read_bytes())
         self.assertEqual(self.project_info(self.workspace), resumed)
+
+    def test_recovers_html_into_legacy_history_and_rejects_stale_save(self):
+        baseline = self.project_info(self.workspace)
+        legacy = self.save_record(self.workspace, self.report, self.architecture, baseline["generation"])
+        directory = Path(legacy["directory"])
+        pending = {
+            "report_name": "20991231T235959000000Z-" + "1" * 32 + ".html",
+            "report": "<!doctype html><title>Impact</title>",
+            "architecture": "# Updated after analysis",
+        }
+        (directory / ".pending").write_text(json.dumps(pending), encoding="utf-8")
+        # An older writer also triggers recovery before its generation check.
+        with self.assertRaisesRegex(ValueError, "generation"):
+            self.save_record(self.workspace, self.report, self.architecture, legacy["generation"])
+        snapshot = self.project_info(self.workspace)
+        html = directory / "reports" / pending["report_name"]
+        self.assertEqual(snapshot["reports"], [str(html), legacy["report"]])
+        self.assertEqual(html.read_text(encoding="utf-8"), pending["report"])
+        self.assertEqual(Path(snapshot["architecture"]).read_text(encoding="utf-8"),
+                         pending["architecture"])
+        self.assertEqual(Path(legacy["report"]).read_bytes(), self.report.read_bytes())
+        self.assertFalse((directory / ".pending").exists())
 
     def test_saves_from_scratch_without_changing_workspace(self):
         outside = self.base / "scratch.md"

@@ -2,7 +2,7 @@
 
 **English** · [한국어](README.ko.md)
 
-Find out what needs to change when a requirement changes. Give this Codex skill a meeting note or two versions of a specification. It traces the behavior through your local workspace, including services that share a database or exchange events without calling each other directly. You get an internal report in your language, with file and line references for each finding.
+Find out what needs to change when a requirement changes. Give this Codex skill a meeting note or two versions of a specification. It traces the behavior through your local workspace, including services that share a database or exchange events without calling each other directly. Each analysis produces a standalone HTML report in your language. Select an affected component in the diagram to open its finding, source excerpts and line numbers.
 
 ## Try it
 
@@ -29,7 +29,7 @@ $spec-impact Our shop is lowering the free shipping threshold from ₩50,000 to 
 | Receipt | Verification only | The receipt displays the shipping fee saved at checkout. Verify that a new order shows zero. [Order write, lines 5–8](tests/fixtures/shop/checkout.py#L5-L8) · [Receipt, lines 2–5](tests/fixtures/shop/receipt.py#L2-L5) |
 | Shipping estimate on an external marketplace | Further confirmation required | The shop sends only the cart subtotal. Confirm how the marketplace calculates the estimate shown to its shoppers. [Outgoing data, lines 1–2](tests/fixtures/shop/marketplace.py#L1-L2) · [Recipient, lines 6–9](tests/fixtures/shop/services.toml#L6-L9) |
 
-The agent explains why each finding matters. A bundled Python helper checks the quoted text at the cited location. A matching quote establishes that the evidence exists there. Whether the investigation found every affected component is a separate question.
+Open the saved HTML in a browser, including offline. Filter the list by assessment or expand a finding to read its rationale, source excerpts and suggested check. The bundled Python helper verifies quoted text at the cited location when saving and records any mismatch alongside the excerpt.
 
 ## Install for Codex
 
@@ -61,7 +61,7 @@ The skill accepts meeting notes, UTF-8 text or Markdown, PDF, Excel (`.xlsx`), P
 
 ## Find earlier reports
 
-The skill inspects the target workspace read-only and saves records under `~/.spec-impact/projects/<project-id>/`. Each run writes a separate report and updates `architecture.md`. On a later run, the agent reads relevant records and checks the current workspace for changes, including new consumers.
+The skill inspects the target workspace read-only and saves records under `~/.spec-impact/projects/<project-id>/`. Each run writes a separate `.html` file under `reports/` and updates `architecture.md`. Earlier Markdown reports remain in the same history. On a later run, the agent reads relevant records and checks the current workspace for changes, including new consumers.
 
 To print the record locations, run this from the **project you analyzed**:
 
