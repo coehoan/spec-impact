@@ -6,6 +6,8 @@ Find out what needs to change when a requirement changes. Give this Codex skill 
 
 The HTML report shows what needs editing, verification, or further confirmation, with an impact diagram and verified file and line references. Findings with additional excerpts link directly to them in a separate evidence view. The skill saves a Markdown copy for future analyses. Reports follow the conversation language by default, and you can request a specific language.
 
+Start with the core flow and expand the full diagram when more context is needed. Select an arrow to see what flows between the connected components.
+
 ## Try it
 
 Open the project you want to analyze and describe the change.

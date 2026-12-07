@@ -34,8 +34,8 @@
   if (window.location.hash) openFinding(window.location.hash);
   window.addEventListener('hashchange', () => openFinding(window.location.hash));
 
-  function bindArrowSelection(diagram, edges, nodes) {
-    if (!edges.length) return;
+  function bindArrowSelection(diagram, edges, nodes, view, describe) {
+    if (!edges.length) return () => {};
     const captions = new Map(Array.from(diagram.querySelectorAll('.edge-name [data-edge]'),
       caption => [caption.dataset.edge, caption]));
     const endpoints = new Map(Array.from(nodes, node => [node.dataset.node, node]));
@@ -47,7 +47,7 @@
     overlay.setAttribute('aria-hidden', 'true');
     halo.setAttribute('class', 'arrow-halo');
     trace.setAttribute('class', 'arrow-trace');
-    trace.setAttribute('marker-end', 'url(#impact-arrow-blue)');
+    trace.setAttribute('marker-end', diagram.dataset.selectedMarker);
     overlay.append(halo, trace);
     diagram.querySelector('.edges').after(overlay);
 
@@ -62,6 +62,7 @@
     function selectArrow(entry) {
       const previous = selected;
       selected = previous === entry ? undefined : entry;
+      if (!previous && !selected) return;
       if (previous) toggleArrow(previous, false);
       diagram.classList.toggle('has-selected-arrow', Boolean(selected));
       if (selected) {
@@ -70,14 +71,12 @@
         halo.setAttribute('d', path);
         trace.setAttribute('d', path);
       }
+      describe(selected?.edge);
     }
 
     const entries = Array.from(edges, edge => {
-      const length = edge.getTotalLength();
-      const steps = Math.max(1, Math.ceil(length / 3));
       const entry = {
         edge,
-        points: Array.from({length: steps + 1}, (_, i) => edge.getPointAtLength(i * length / steps)),
         caption: captions.get(edge.dataset.edge),
         ends: [endpoints.get(edge.dataset.from), endpoints.get(edge.dataset.to)],
       };
@@ -93,15 +92,26 @@
       return entry;
     });
 
+    function pointsFor(entry) {
+      if (!entry.points) {
+        const length = entry.edge.getTotalLength();
+        const steps = Math.max(1, Math.ceil(length / 3));
+        entry.points = Array.from({length: steps + 1}, (_, i) => entry.edge.getPointAtLength(i * length / steps));
+      }
+      return entry.points;
+    }
+
     function nearestArrow(event) {
       if (!diagram.contains(event.target) || event.target.closest('[data-node]')) return;
+      const caption = event.target.closest('.edge-name > [data-edge]');
+      if (caption) return entries.find(entry => entry.caption === caption);
       const matrix = diagram.getScreenCTM();
       if (!matrix) return;
       const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
       let distanceLimit = (event.pointerType === 'touch' ? 12 : 7) ** 2;
       let nearest;
       for (const entry of entries) {
-        for (const sample of entry.points) {
+        for (const sample of pointsFor(entry)) {
           const distance = (sample.x - point.x) ** 2 + (sample.y - point.y) ** 2;
           if (distance < distanceLimit) {
             distanceLimit = distance;
@@ -116,13 +126,17 @@
       diagram.classList.toggle('arrow-under-pointer', Boolean(nearestArrow(event)));
     });
     diagram.addEventListener('pointerleave', () => diagram.classList.remove('arrow-under-pointer'));
-    document.addEventListener('click', event => selectArrow(nearestArrow(event)));
-    document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && selected) selectArrow(selected);
+    document.addEventListener('click', event => {
+      if (!view.hidden) selectArrow(nearestArrow(event));
     });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && selected && !view.hidden) selectArrow(selected);
+    });
+    return () => selectArrow(undefined);
   }
 
-  for (const diagram of document.querySelectorAll('.impact-diagram')) {
+  function bindDiagramView(view, describe) {
+    const diagram = view.querySelector('svg');
     const lanes = diagram.querySelectorAll('.workflow-band[data-lane]');
     const edges = diagram.querySelectorAll('.edges [data-from][data-to]');
     const nodes = diagram.querySelectorAll('[data-node]');
@@ -141,7 +155,38 @@
       node.addEventListener('focusin', () => emphasize(node));
       node.addEventListener('focusout', () => emphasize(null));
     }
-    bindArrowSelection(diagram, edges, nodes);
+    return bindArrowSelection(diagram, edges, nodes, view, describe);
+  }
+
+  for (const section of document.querySelectorAll('.diagram-section')) {
+    const heading = section.querySelector('[data-edge-heading]');
+    const detail = section.querySelector('[data-edge-detail]');
+    const initialHeading = heading?.textContent;
+    const initialDetail = detail?.textContent;
+    function describe(edge) {
+      if (!heading || !detail) return;
+      heading.textContent = edge?.dataset.connection || initialHeading;
+      detail.textContent = edge ? edge.dataset.description : initialDetail;
+      detail.hidden = !detail.textContent;
+    }
+    const views = Array.from(section.querySelectorAll('[data-diagram-view]'), view => ({
+      view, clear: bindDiagramView(view, describe),
+    }));
+    const toggle = section.querySelector('.diagram-toggle');
+    const mode = section.querySelector('[data-diagram-mode]');
+    const keys = section.querySelectorAll('[data-diagram-key]');
+    toggle?.addEventListener('click', () => {
+      const showFull = toggle.getAttribute('aria-expanded') === 'false';
+      const shown = showFull ? 'full' : 'core';
+      for (const {view, clear} of views) {
+        if (!view.hidden) clear();
+        view.hidden = view.dataset.diagramView !== shown;
+        if (!view.hidden) mode.textContent = view.dataset.summary;
+      }
+      for (const key of keys) key.hidden = key.dataset.diagramKey !== shown;
+      toggle.setAttribute('aria-expanded', String(showFull));
+      toggle.textContent = showFull ? toggle.dataset.showCore : toggle.dataset.showFull;
+    });
   }
 
   let printState;

@@ -5,12 +5,13 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/spec-impact/scripts"))
+from html_report import LABELS
 from report_diagram import Node, render_diagram
 from report_routes import route_edges
 
 
 class DiagramTests(unittest.TestCase):
-    labels = {"diagram": "Rule changes", "change": "Change", "verify": "Verify", "confirm": "Confirm"}
+    labels = {**LABELS["en"], "diagram": "Rule changes", "change": "Change", "verify": "Verify", "confirm": "Confirm"}
     findings = [{"id": "edit-rule", "kind": "change", "title": "Apply new rule"}]
 
     def setUp(self):
@@ -47,7 +48,7 @@ class DiagramTests(unittest.TestCase):
             {"from": "route", "to": "write", "label": "Write"},
             {"from": "other", "to": "retry", "label": "Write"},
         ]
-        svg = ET.fromstring(render_diagram({**self.graph, "edges": edges}, self.findings, self.labels))
+        svg = ET.fromstring(render_diagram({**self.graph, "edges": edges}, self.findings, self.labels)).find(".//{*}svg")
         arrows = {path.get("data-edge"): path.find("{*}title").text
                   for path in svg.findall(".//{*}path[@data-to]")}
         self.assertEqual(len(arrows), 2)
@@ -131,6 +132,66 @@ class DiagramTests(unittest.TestCase):
         svg = ET.fromstring(render_diagram(graph, [], self.labels)).find(".//{*}svg")
         self.assertLessEqual(int(svg.get("width")), 660)
         self.assertEqual(len(svg.findall(".//*[@data-node]")), 7)
+
+    def test_core_view_keeps_upstream_context_and_full_view_retains_external_flow(self):
+        graph = {
+            "lanes": [{"id": "store", "label": "Store"}, {"id": "partner", "label": "Partner"}],
+            "nodes": [
+                {"id": "cart", "label": "Cart", "lane": "store", "column": 0},
+                {"id": "checkout", "label": "Checkout", "lane": "store", "column": 1, "finding": "edit-rule"},
+                {"id": "order", "label": "Order DB", "lane": "store", "column": 2},
+                {"id": "receipt", "label": "Receipt", "lane": "store", "column": 3, "finding": "receipt"},
+                {"id": "export", "label": "Publisher", "lane": "partner", "column": 1},
+                {"id": "external", "label": "Widget", "lane": "partner", "column": 2, "finding": "external"},
+            ],
+            "edges": [
+                {"from": "cart", "to": "checkout", "label": "Subtotal"},
+                {"from": "checkout", "to": "order", "label": "Store fee", "description": 'Save the fee in "shipping_fee".'},
+                {"from": "order", "to": "receipt", "label": "Read fee"},
+                {"from": "cart", "to": "export", "label": "Send"},
+                {"from": "export", "to": "external", "label": "Preview"},
+            ],
+        }
+        findings = [*self.findings, {"id": "receipt", "kind": "verify"}, {"id": "external", "kind": "confirm"}]
+        html = ET.fromstring(render_diagram(graph, findings, self.labels))
+        core = html.find(".//*[@data-diagram-view='core']")
+        full = html.find(".//*[@data-diagram-view='full']")
+        self.assertIsNotNone(core)
+        self.assertIsNotNone(full)
+        self.assertIsNone(core.get("hidden"))
+        self.assertIsNotNone(full.get("hidden"))
+        self.assertEqual({node.get("data-node") for node in core.findall(".//*[@data-node]")},
+                         {"cart", "checkout", "order", "receipt"})
+        self.assertEqual(len(full.findall(".//*[@data-node]")), 6)
+        ids = [element.get("id") for element in html.iter() if "id" in element.attrib]
+        self.assertEqual(len(ids), len(set(ids)))
+        edge = core.find(".//*[@data-from='checkout']")
+        self.assertEqual(edge.get("data-description"), 'Save the fee in "shipping_fee".')
+        self.assertEqual(edge.get("data-connection"), "Checkout → Order DB")
+        for view in (core, full):
+            marker = view.find(".//{*}svg").get("data-selected-marker")[5:-1]
+            self.assertIsNotNone(view.find(f".//*[@id='{marker}']"))
+
+        box = core.find(f".//*[@class='edge-caption'][@data-edge='{edge.get('data-edge')}']/{{*}}rect")
+        line_y = int(edge.get("d").split()[1])
+        self.assertLessEqual(int(box.get("y")) + int(box.get("height")), line_y - 5)
+
+        explicit = {**graph, "core_nodes": ["cart", "checkout", "order", "receipt", "external"]}
+        chosen = ET.fromstring(render_diagram(explicit, findings, self.labels)).find(".//*[@data-diagram-view='core']")
+        self.assertIsNotNone(chosen.find(".//*[@data-node='external']"))
+        with self.assertRaisesRegex(ValueError, "core_nodes"):
+            render_diagram({**graph, "core_nodes": ["cart", "checkout"]}, findings, self.labels)
+
+    def test_core_box_keeps_the_caption_position_of_a_cross_lane_arrow(self):
+        self.graph["nodes"] = [self.graph["nodes"][index] for index in (0, 2, 3)]
+        self.graph["nodes"][1]["lane"] = "job"
+        self.graph["edges"] = [{"from": "route", "to": "write", "label": "Cross-lane event"}]
+        rendered = ET.fromstring(render_diagram(self.graph, self.findings, self.labels))
+        full = rendered.find(".//*[@data-diagram-view='full']")
+        core = rendered.find(".//*[@data-diagram-view='core']")
+        plain = full.find(".//{*}g[@class='edge-name']/{*}text")
+        boxed = core.find(".//{*}g[@class='edge-caption']/{*}text")
+        self.assertEqual(plain.get("y"), boxed.get("y"))
 
 
 if __name__ == "__main__":

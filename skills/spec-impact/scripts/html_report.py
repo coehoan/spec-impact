@@ -23,6 +23,10 @@ DOCUMENT_LOCATION_FIELDS = ("sheet", "page", "slide", "group", "shape", "heading
 LABELS = {
     "en": {
         "report": "Change impact report", "diagram": "Impact diagram", "legend": "Diagram legend",
+        "diagram_core": "Core flow", "diagram_full": "Full flow", "diagram_node_count": "{count} components",
+        "diagram_show_core": "Show core flow", "diagram_show_full": "Show full flow",
+        "diagram_connection": "Connection details",
+        "diagram_connection_hint": "Select an arrow or its label to see what flows between the components.",
         "findings": "Findings and evidence", "hint": "Expand a finding to see the evidence",
         "full_evidence": "View full evidence", "finding_evidence": "View finding evidence",
         "back_to_report": "Back to impact report",
@@ -42,6 +46,9 @@ LABELS = {
     },
     "ko": {
         "report": "변경 영향 분석 보고서", "diagram": "영향 범위 다이어그램", "legend": "도형 범례",
+        "diagram_core": "핵심 흐름", "diagram_full": "전체 흐름", "diagram_node_count": "{count}개 항목",
+        "diagram_show_core": "핵심 흐름 보기", "diagram_show_full": "전체 흐름 보기",
+        "diagram_connection": "연결 설명", "diagram_connection_hint": "화살표를 누르면 흐르는 데이터와 영향이 표시됩니다.",
         "findings": "판단과 근거", "hint": "항목을 펼쳐 근거 보기",
         "full_evidence": "전체 근거 보기", "finding_evidence": "항목 근거 보기",
         "back_to_report": "영향 보고서로 돌아가기",
@@ -407,6 +414,8 @@ def _markdown_report(analysis, cited, limitations, labels):
             connection = f'{nodes[edge["from"]]} → {nodes[edge["to"]]}'
             if "label" in edge:
                 connection += f' · {edge["label"]}'
+            if "description" in edge and edge["description"] != edge.get("label"):
+                connection += f' · {edge["description"]}'
             edges.append(f"- {_md_text(connection)}")
         if edges:
             blocks.append("\n".join(edges))
