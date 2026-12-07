@@ -17,7 +17,7 @@ Run `project WORKSPACE` to locate a project's saved reports. Set `SPEC_IMPACT_HO
 
 ## Report fields
 
-Use the user's language and write declarative findings for internal review. Leave effort estimates, work sizing, and scheduling to the developer.
+Write declarative findings in the report language for internal review. Leave effort estimates, work sizing, and scheduling to the developer.
 
 | Section | Include |
 |---|---|
@@ -32,9 +32,9 @@ The HTML shows verified code lines marked for editing in that finding. Select **
 
 ## Analysis JSON
 
-Write the prose and graph labels in the user's language. The example below uses the code evidence ID `e1` and the requirement ID `d1` from the [manifest example](evidence-format.md). For a real analysis, supply the actual components, citations, repository revision and working tree state.
+Write the prose and graph labels in the report language. The example below uses the code evidence ID `e1` and the requirement ID `d1` from the [manifest example](evidence-format.md). For a real analysis, supply the actual components, citations, repository revision and working tree state.
 
-Set `language` to a language tag such as `ko` or `en`. Built-in controls are available in Korean and English. For another language, the optional `labels` object can override the English interface text using the keys in `scripts/html_report.py`'s `LABELS` table.
+Set `language` to the selected report language tag, such as `ko` or `en`. The renderer provides built-in controls for Korean and English. For any other language, provide translated values in `labels` for the keys in the English `LABELS` table in `scripts/html_report.py`.
 
 ```json
 {
@@ -71,7 +71,7 @@ Set `language` to a language tag such as `ko` or `en`. Built-in controls are ava
 ```
 
 - Use `change` for an edit, `verify` for behavior that needs a regression check, and `confirm` for an unresolved dependency. Each finding names the behavior, explains the assessment, gives a concrete check, and references evidence IDs from the manifest. For indirect effects, include evidence for both ends. If even the local boundary is unavailable, explain the gap in the finding and in `limitations`.
-- Give each new `change` finding a `work_types` array with short action labels in the user's language, such as “Add API endpoint”, “Change business logic”, or “Add table”. Derive the labels from the requested behavior and the inspected implementation. Use multiple labels when one finding calls for related changes with shared evidence, and use separate findings when the edit locations and checks differ. Older drafts can omit `work_types`.
+- Give each new `change` finding a `work_types` array with short action labels in the report language, such as “Add API endpoint”, “Change business logic”, or “Add table”. Derive the labels from the requested behavior and the inspected implementation. Use multiple labels when one finding calls for related changes with shared evidence, and use separate findings when the edit locations and checks differ. Older drafts can omit `work_types`.
 - For a `change` finding, use `edit_lines` to map a code evidence ID in that finding to the exact one-based source lines to change. Each number must be inside the manifest's cited range. Keep supporting lines in the manifest excerpt for verification and Markdown history. Include the insertion point in the finding prose for new code. List an existing line only when this finding requires editing it. The HTML displays the selected lines after source verification and keeps them tied to their finding.
 - Use short, unique identifiers for findings, lanes, and nodes. Start each ID with an ASCII letter and continue with letters, digits, underscores or hyphens. Give each `change` or `verify` finding at least one node whose `finding` matches its ID. A node can stand alone if no connection is known. Multiple nodes may lead to the same finding. A context node, such as a shared table, can omit the finding link.
 - Group nodes by the actual workflow or service boundary. Assign zero-based columns in reading order. An edge represents a traced relationship between node IDs. Label it with the relevant stored field, event or contract when that explains an otherwise indirect effect. Stop at the visible external boundary. Keep labels short and put detailed reasoning in the linked finding.
