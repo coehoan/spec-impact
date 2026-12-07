@@ -34,7 +34,7 @@ Write declarative findings in the report language for internal review. Leave eff
 | Required work or verification | State which behavior should change, where changes would apply, and how to verify the outcome. Identify any linked code cited for context whose behavior already meets the requirement. |
 | Citation checks | Record each locator and whether the helper verified its excerpt. For an unverified citation, record why. Keep the citation result separate from the impact assessment. |
 
-The HTML shows verified code lines marked for editing in that finding. Select **Show code** to see those lines and the source link. The helper checks every citation, and the Markdown report retains the full excerpts, including supporting code and document evidence. The HTML keeps the analysis, verification steps, and citation warnings. The request and scope section carries the original request.
+The HTML shows verified code lines marked for editing in that finding. Select **Show code** to see those lines and the source link. Open the companion Markdown from **View full evidence** next to the findings heading. Keep the paired files together so the relative link can resolve. The helper checks every citation, and the Markdown report retains the full excerpts, including supporting code and document evidence. The HTML keeps the analysis, verification steps, and citation warnings. The request and scope section carries the original request.
 
 ## Analysis JSON
 

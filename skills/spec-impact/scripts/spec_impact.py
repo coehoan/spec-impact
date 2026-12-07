@@ -39,7 +39,7 @@ def read_object(path: Path) -> dict:
 
 
 def save(args) -> dict:
-    from records import publish_reports, save_record
+    from records import new_report_stem, publish_reports, save_record
 
     if args.report is not None:
         if args.analysis is not None or args.manifest is not None:
@@ -53,9 +53,11 @@ def save(args) -> dict:
     from html_report import render_reports
 
     manifest = args.manifest.resolve()
+    stem = new_report_stem()
     html, markdown = render_reports(read_object(args.analysis), read_object(manifest), manifest.parent,
-                                    allowed_unverified=args.allow_unverified)
-    return publish_reports(args.workspace, args.architecture, args.expected_generation, markdown=markdown, html=html)
+                                    allowed_unverified=args.allow_unverified, markdown_name=f"{stem}.md")
+    return publish_reports(args.workspace, args.architecture, args.expected_generation,
+                           markdown=markdown, html=html, stem=stem)
 
 
 def main():

@@ -102,6 +102,14 @@ class HtmlReportTests(unittest.TestCase):
                       [(tag, attrs.get("href")) for tag, attrs in page.elements])
         self.assertIn("finding-worker", ids)
         self.assertIn("svg", [tag for tag, _ in page.elements])
+        header = html.split('<div class="sectionhead">', 1)[1].split("</div>", 1)[0]
+        markdown = Path(result["markdown"])
+        markdown_links = [attrs for tag, attrs in page.elements
+                          if tag == "a" and attrs.get("href") == markdown.name]
+        self.assertEqual(len(markdown_links), 1)
+        self.assertIn(f'href="{markdown.name}"', header)
+        self.assertIn("View full evidence", header)
+        self.assertEqual(report.parent / markdown_links[0]["href"], markdown)
         raw_text = "".join(page.words)
         for expected in (self.quote, "Allow 20 seconds.", "Reader worker", self.analysis["coverage"],
                          self.analysis["findings"][0]["check"], self.note.name, self.source.name):
@@ -164,6 +172,7 @@ class HtmlReportTests(unittest.TestCase):
         result = self.save("--allow-unverified", "setting")
         html = Path(result["report"]).read_text(encoding="utf-8")
         page = ReportPage(html)
+        self.assertIn("전체 근거 보기", "".join(page.words))
         self.assertIn("원문 미검증 · 1", "".join(page.words))
         self.assertNotIn('data-evidence="setting"', html)
         self.assertIn('data-evidence="other-setting"', html)

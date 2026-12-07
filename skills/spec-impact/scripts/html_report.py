@@ -23,6 +23,7 @@ LABELS = {
     "en": {
         "report": "Change impact report", "diagram": "Impact diagram", "legend": "Diagram legend",
         "findings": "Findings and evidence", "hint": "Expand a finding to see the evidence",
+        "full_evidence": "View full evidence",
         "filters": "Filter by assessment", "all": "All", "change": "Change required",
         "verify": "Verification only", "confirm": "Further confirmation required",
         "check": "What to verify", "scope": "Request and analysis scope", "request": "Original request",
@@ -37,6 +38,7 @@ LABELS = {
     "ko": {
         "report": "변경 영향 분석 보고서", "diagram": "영향 범위 다이어그램", "legend": "도형 범례",
         "findings": "판단과 근거", "hint": "항목을 펼쳐 근거 보기",
+        "full_evidence": "전체 근거 보기",
         "filters": "판단별 필터", "all": "전체", "change": "수정 필요",
         "verify": "검증만 필요", "confirm": "추가 확인 필요",
         "check": "확인할 동작", "scope": "요청 원문과 분석 범위", "request": "요청 원문",
@@ -379,7 +381,8 @@ def _markdown_report(analysis, cited, limitations, labels):
     return "\n\n".join(blocks) + "\n"
 
 
-def render_reports(analysis: dict, manifest: dict, base: Path, *, allowed_unverified=()) -> tuple[str, str]:
+def render_reports(analysis: dict, manifest: dict, base: Path, *, allowed_unverified=(),
+                   markdown_name: str | None = None) -> tuple[str, str]:
     """Return standalone HTML and the Markdown history for a single verification pass."""
     if not isinstance(analysis, dict) or not isinstance(manifest, dict):
         raise ValueError("Analysis and manifest must be JSON objects")
@@ -412,7 +415,13 @@ def render_reports(analysis: dict, manifest: dict, base: Path, *, allowed_unveri
     extra = "".join(item.render_html(()) for key, item in cited.items() if key not in used)
     if extra:
         extra = f'<h3>{escape(labels["other"])}</h3>' + extra
-    hint = f'<span class="hint">{escape(labels["hint"])}</span>' if analysis["findings"] else ""
+    if markdown_name:
+        finding_action = (
+            f'<a class="full-evidence-link" href="{escape(markdown_name)}" target="_blank" rel="noopener">'
+            f'{escape(labels["full_evidence"])} <span aria-hidden="true">↗</span></a>'
+        )
+    else:
+        finding_action = f'<span class="hint">{escape(labels["hint"])}</span>' if analysis["findings"] else ""
     open_scope = "" if analysis["findings"] else " open"
     style = "\n".join((ASSETS / sheet).read_text(encoding="utf-8") for sheet in ("report.css", "diagram.css"))
     script = (ASSETS / "report.js").read_text(encoding="utf-8")
@@ -424,7 +433,7 @@ def render_reports(analysis: dict, manifest: dict, base: Path, *, allowed_unveri
 <header class="head"><div class="top"><span class="brand">spec-impact</span><span class="edition">{escape(labels["report"])}</span></div></header>
 <main><section class="overview"><h1>{title}</h1><p>{escape(analysis["summary"])}</p></section>
 {chart}
-<section class="impact"><div class="sectionhead"><h2>{escape(labels["findings"])}</h2>{hint}</div>
+<section class="impact"><div class="sectionhead"><h2>{escape(labels["findings"])}</h2>{finding_action}</div>
 {rows}<div id="announce" class="sr" aria-live="polite" data-label="{escape(labels["visible"])}"></div></section>
 <details class="scope"{open_scope}><summary>{escape(labels["scope"])}</summary><dl>{context}</dl>{extra}</details></main>
 <script>{script}</script></body></html>

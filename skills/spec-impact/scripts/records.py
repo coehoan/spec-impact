@@ -11,6 +11,9 @@ from pathlib import Path
 from uuid import uuid4
 
 
+REPORT_STEM_PATTERN = r"\d{8}T\d{12}Z-[0-9a-f]{32}"
+
+
 def _project_directory(workspace: Path) -> Path:
     try:
         workspace = workspace.resolve(strict=True)
@@ -83,7 +86,7 @@ def _finish_pending_save(directory: Path) -> None:
     if reports is None:
         reports = {pending["report_name"]: pending["report"]}
     if not isinstance(reports, dict) or not reports or any(
-        not re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{32}\.(?:md|html)", name)
+        not re.fullmatch(rf"{REPORT_STEM_PATTERN}\.(?:md|html)", name)
         or not isinstance(contents, str)
         for name, contents in reports.items()
     ):
@@ -142,10 +145,18 @@ def save_record(workspace: Path, report: Path, architecture: Path, expected_gene
     return publish_reports(workspace, architecture, expected_generation, markdown=_read_draft(report))
 
 
+def new_report_stem() -> str:
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    return f"{timestamp}-{uuid4().hex}"
+
+
 def publish_reports(
-    workspace: Path, architecture: Path, expected_generation: str, *, markdown: str, html: str | None = None
+    workspace: Path, architecture: Path, expected_generation: str, *,
+    markdown: str, html: str | None = None, stem: str | None = None,
 ) -> dict:
     """Publish the analysis and its architecture update if the baseline still matches."""
+    if stem is not None and not re.fullmatch(REPORT_STEM_PATTERN, stem):
+        raise ValueError("Invalid report stem")
     directory = _project_directory(workspace)
     architecture_text = _read_draft(architecture)
     directory.mkdir(parents=True, exist_ok=True)
@@ -154,8 +165,7 @@ def publish_reports(
         if _snapshot(directory)["generation"] != expected_generation:
             raise ValueError("Project generation changed. Read project records and reassess before saving.")
 
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        stem = f"{timestamp}-{uuid4().hex}"
+        stem = stem or new_report_stem()
         markdown_name = f"{stem}.md"
         name = markdown_name
         reports = {markdown_name: markdown}
