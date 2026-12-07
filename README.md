@@ -4,7 +4,7 @@
 
 Find out what needs to change when a requirement changes. Give this Codex skill a meeting note or two versions of a specification. It traces direct calls and indirect effects through shared databases and events in your local workspace.
 
-The HTML report shows what needs editing, verification, or further confirmation, with an impact diagram and verified file and line references. The skill also saves a Markdown copy for future analyses. Both reports follow the conversation language by default. You can request a specific report language.
+The HTML report shows what needs editing, verification, or further confirmation, with an impact diagram and verified file and line references. Findings with additional excerpts link directly to them in a separate evidence view. The skill saves a Markdown copy for future analyses. Reports follow the conversation language by default, and you can request a specific language.
 
 ## Try it
 

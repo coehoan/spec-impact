@@ -11,13 +11,13 @@
 python /path/to/skill/scripts/spec_impact.py save WORKSPACE --analysis ANALYSIS.json --manifest MANIFEST.json --architecture ARCH.md --expected-generation GENERATION
 ```
 
-Each run writes matching `.md` and `.html` reports with the same base name under `~/.spec-impact/projects/<project-id>/reports/` and updates `architecture.md`. Both reports record the findings, excerpts and citation status at save time. Return a link to the browser report from the `report` path. The `markdown` path identifies the companion history file. In the browser, click an arrow to highlight that connection. Click it again or click outside the arrows to clear the selection. Local HTML source links open files on the machine where the analysis ran. The `reports` list contains all saved files, including earlier single-format reports.
+Each run writes matching `.md` and `.html` reports with the same base name under `~/.spec-impact/projects/<project-id>/reports/` and updates `architecture.md`. A run with additional finding evidence also saves a `-evidence.html` view. Return a link to the browser report from the `report` path. The `markdown` path identifies the companion history file, and `evidence_html` identifies the additional view when present. In the browser, click an arrow to highlight that connection. Click it again or click outside the arrows to clear the selection. Local HTML source links open files on the machine where the analysis ran. The `reports` list contains all saved files, and `history` continues to identify one report per run.
 
 Run `project WORKSPACE` to locate a project's saved reports. Set `SPEC_IMPACT_HOME` to store records in a different directory outside the analyzed workspace. The helper runs locally. Model processing follows your Codex provider configuration.
 
 ## Recheck changed evidence
 
-1. `verify` reports unmatched citations by ID. If a citation fails at save time, `save` exits with status 1 and returns the IDs and reasons in `results` on stderr. It leaves the paired reports and architecture record untouched.
+1. `verify` reports unmatched citations by ID. If a citation fails at save time, `save` exits with status 1 and returns the IDs and reasons in `results` on stderr. It leaves the saved reports and architecture record untouched.
 2. Find and read the current sources for each mismatch. Check whether the rule was moved, replaced, or already implements the request. Reassess the edit location and behavior, including other findings that relied on that evidence. Update the affected report text, findings, diagram and architecture notes as applicable. Refresh the evidence quotes, locators and `edit_lines`, then retry the save.
 3. If an edit location or behavior still cannot be confirmed after reinspection, state the uncertainty and its scope. Set `recheck_reason` on the affected finding. Keep supported assessments for findings that can still be confirmed. When retaining a citation that could not be verified, add `--allow-unverified EVIDENCE_ID` for that particular citation on the next save. Repeat the option for each unresolved citation retained. A new mismatch in a different citation still requires reassessment.
 
@@ -34,7 +34,7 @@ Write declarative findings in the report language for internal review. Leave eff
 | Required work or verification | State which behavior should change, where changes would apply, and how to verify the outcome. Identify any linked code cited for context whose behavior already meets the requirement. |
 | Citation checks | Record each locator and whether the helper verified its excerpt. For an unverified citation, record why. Keep the citation result separate from the impact assessment. |
 
-The HTML shows verified code lines marked for editing in that finding. Select **Show code** to see those lines and the source link. Open the companion Markdown from **View full evidence** next to the findings heading. Keep the paired files together so the relative link can resolve. The helper checks every citation, and the Markdown report retains the full excerpts, including supporting code and document evidence. The HTML keeps the analysis, verification steps, and citation warnings. The request and scope section carries the original request.
+The HTML shows verified code lines marked for editing in that finding. Select **Show code** to see those lines and the source link. Open the companion Markdown from **View full evidence** next to the findings heading. When a finding cites further evidence, **View finding evidence** jumps to its excerpts in the evidence view. Keep a run's report files together so both links can resolve. The helper checks every citation, and the Markdown report retains the full excerpts, including supporting code and document evidence. The HTML keeps the analysis, verification steps, and citation warnings. The request and scope section carries the original request.
 
 ## Analysis JSON
 

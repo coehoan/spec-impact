@@ -39,7 +39,7 @@ def read_object(path: Path) -> dict:
 
 
 def save(args) -> dict:
-    from records import new_report_stem, publish_reports, save_record
+    from records import EVIDENCE_REPORT_SUFFIX, new_report_stem, publish_reports, save_record
 
     if args.report is not None:
         if args.analysis is not None or args.manifest is not None:
@@ -54,10 +54,13 @@ def save(args) -> dict:
 
     manifest = args.manifest.resolve()
     stem = new_report_stem()
-    html, markdown = render_reports(read_object(args.analysis), read_object(manifest), manifest.parent,
-                                    allowed_unverified=args.allow_unverified, markdown_name=f"{stem}.md")
+    html, markdown, evidence_html = render_reports(
+        read_object(args.analysis), read_object(manifest), manifest.parent,
+        allowed_unverified=args.allow_unverified, markdown_name=f"{stem}.md",
+        report_name=f"{stem}.html", evidence_name=f"{stem}{EVIDENCE_REPORT_SUFFIX}",
+    )
     return publish_reports(args.workspace, args.architecture, args.expected_generation,
-                           markdown=markdown, html=html, stem=stem)
+                           markdown=markdown, html=html, evidence_html=evidence_html, stem=stem)
 
 
 def main():

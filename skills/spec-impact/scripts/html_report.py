@@ -23,7 +23,8 @@ LABELS = {
     "en": {
         "report": "Change impact report", "diagram": "Impact diagram", "legend": "Diagram legend",
         "findings": "Findings and evidence", "hint": "Expand a finding to see the evidence",
-        "full_evidence": "View full evidence",
+        "full_evidence": "View full evidence", "finding_evidence": "View finding evidence",
+        "back_to_report": "Back to impact report",
         "filters": "Filter by assessment", "all": "All", "change": "Change required",
         "verify": "Verification only", "confirm": "Further confirmation required",
         "check": "What to verify", "scope": "Request and analysis scope", "request": "Original request",
@@ -38,7 +39,8 @@ LABELS = {
     "ko": {
         "report": "변경 영향 분석 보고서", "diagram": "영향 범위 다이어그램", "legend": "도형 범례",
         "findings": "판단과 근거", "hint": "항목을 펼쳐 근거 보기",
-        "full_evidence": "전체 근거 보기",
+        "full_evidence": "전체 근거 보기", "finding_evidence": "항목 근거 보기",
+        "back_to_report": "영향 보고서로 돌아가기",
         "filters": "판단별 필터", "all": "전체", "change": "수정 필요",
         "verify": "검증만 필요", "confirm": "추가 확인 필요",
         "check": "확인할 동작", "scope": "요청 원문과 분석 범위", "request": "요청 원문",
@@ -97,6 +99,7 @@ def _source_link(location, uri):
 class Citation:
     render_html: Callable[[tuple[int, ...]], str]
     markdown: str
+    full_html: str
     verified: bool
     code_span: range | None
     edit_location: str | None
@@ -170,6 +173,13 @@ def _cite(entry, result, manifest, base, labels):
         f'<figure class="citation" data-evidence="{escape(entry["id"])}" data-status="{status}">'
         f'<figcaption><span>{escape(caption)}</span>{caption_location}</figcaption>{metadata_html}'
     )
+    if kind == "code":
+        full_location = _source_link(location, uri)
+        code_text = "\n".join(code)
+        full_excerpt = f'<div class="code-location">{full_location}</div><pre><code>{code_text}</code></pre>'
+    else:
+        full_excerpt = excerpt
+    full_html = opening + status_html + full_excerpt + "</figure>"
 
     def render_html(edit_lines):
         if kind == "code":
@@ -192,7 +202,7 @@ def _cite(entry, result, manifest, base, labels):
     heading = f'{entry["id"]} · {caption}' if caption != entry["id"] else caption
     description = "\n\n".join(_md_text(part) for part in (location, metadata, verdict) if part)
     markdown = f"### {_md_text(heading)}\n\n{description}\n\n{_md_excerpt(entry['quote'])}"
-    return Citation(render_html, markdown, verified, code_span, edit_location)
+    return Citation(render_html, markdown, full_html, verified, code_span, edit_location)
 
 
 def _citations(manifest, base, labels, allowed_unverified):
@@ -253,7 +263,7 @@ def _recheck_reason(item, cited, labels):
     return " · ".join([labels["recheck_edit_location"], *locations]) if locations else ""
 
 
-def _finding(item, cited, labels, work_types):
+def _finding(item, cited, labels, work_types, evidence_name):
     refs = item["evidence"]
     if len(refs) != len(set(refs)):
         raise ValueError(f"Finding {item['id']} repeats an evidence ID")
@@ -262,6 +272,18 @@ def _finding(item, cited, labels, work_types):
         raise ValueError(f"Finding {item['id']} refers to unknown evidence: {', '.join(sorted(unknown))}")
     edit_lines = _edit_lines(item, cited)
     evidence = "".join(cited[key].render_html(edit_lines[key]) for key in refs if key in edit_lines)
+    evidence_link = ""
+    if evidence_name and any(
+        key not in edit_lines or cited[key].edit_location is None
+        or len(edit_lines[key]) != len(cited[key].code_span) for key in refs
+    ):
+        href = escape(f'{evidence_name}#evidence-{item["id"]}')
+        label = escape(labels["finding_evidence"])
+        accessible_label = escape(f'{item["title"]} · {labels["finding_evidence"]}')
+        evidence_link = (
+            f'<a class="full-evidence-link finding-evidence-link" href="{href}" target="_blank" '
+            f'rel="noopener" aria-label="{accessible_label}">{label} <span aria-hidden="true">↗</span></a>'
+        )
     unresolved = sum(not cited[key].verified for key in refs)
     recheck = _recheck_reason(item, cited, labels)
     warning, recheck_detail = "", ""
@@ -284,15 +306,17 @@ def _finding(item, cited, labels, work_types):
         '<span class="expand" aria-hidden="true"></span></summary><div class="body">'
         f'{recheck_detail}<p>{escape(item["reason"])}</p>{evidence}'
         f'<p class="check"><strong>{escape(labels["check"])}</strong>'
-        f'{escape(item["check"])}</p></div></details>'
+        f'{escape(item["check"])}</p>{evidence_link}</div></details>',
+        bool(evidence_link),
     )
 
 
-def _findings(analysis, cited, limitations, labels):
+def _findings(analysis, cited, limitations, labels, evidence_name):
     items = _list(analysis.get("findings"), "findings")
     finding_ids = set()
     used_evidence = set()
     rows = []
+    has_evidence_links = False
     counts = Counter(all=len(items))
     for item in items:
         if not isinstance(item, dict):
@@ -314,9 +338,11 @@ def _findings(analysis, cited, limitations, labels):
             raise ValueError("A finding needs citations or an explicit confirmation limitation")
         used_evidence.update(refs)
         counts[kind] += 1
-        rows.append(_finding(item, cited, labels, work_types))
+        row, linked = _finding(item, cited, labels, work_types, evidence_name)
+        rows.append(row)
+        has_evidence_links |= linked
     if not rows:
-        return f'<p class="empty">{escape(labels["no_findings"])}</p>', used_evidence
+        return f'<p class="empty">{escape(labels["no_findings"])}</p>', used_evidence, False
     buttons = []
     for kind in ("all", *KINDS):
         pressed = "true" if kind == "all" else "false"
@@ -327,7 +353,7 @@ def _findings(analysis, cited, limitations, labels):
         )
     return (
         f'<nav class="filters" aria-label="{escape(labels["filters"])}">{"".join(buttons)}</nav>'
-        f'<div class="list">{"".join(rows)}</div>', used_evidence
+        f'<div class="list">{"".join(rows)}</div>', used_evidence, has_evidence_links
     )
 
 
@@ -381,9 +407,44 @@ def _markdown_report(analysis, cited, limitations, labels):
     return "\n\n".join(blocks) + "\n"
 
 
+def _evidence_report(analysis, cited, unused_evidence, labels, language, report_name, style):
+    sections = []
+    for item in analysis["findings"]:
+        refs = item["evidence"]
+        if not refs:
+            continue
+        excerpts = "".join(cited[key].full_html for key in refs)
+        heading = escape(item["title"])
+        assessment = escape(labels[item["kind"]])
+        reason = escape(item["reason"])
+        recheck = _recheck_reason(item, cited, labels)
+        if recheck:
+            warning = f'<p class="unverified"><strong>{escape(labels["recheck"])}</strong> · {escape(recheck)}</p>'
+        else:
+            warning = ""
+        sections.append(f'<section class="evidence-section" id="evidence-{item["id"]}">'
+                        f'<h2>{heading}</h2><p class="edition">{assessment}</p>{warning}<p>{reason}</p>'
+                        f'{excerpts}</section>')
+    if unused_evidence:
+        excerpts = "".join(citation.full_html for citation in unused_evidence)
+        sections.append(f'<section class="evidence-section"><h2>{escape(labels["other"])}</h2>{excerpts}</section>')
+    title = escape(analysis["title"])
+    heading = escape(labels["evidence"])
+    back = f'<a class="full-evidence-link" href="{escape(report_name)}">{escape(labels["back_to_report"])}</a>'
+    return f"""<!doctype html>
+<html lang="{escape(language)}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · {heading} · spec-impact</title>
+<style>{style}</style></head><body class="evidence-view">
+<header class="head"><div class="top"><span class="brand">spec-impact</span>{back}</div></header>
+<main><section class="overview"><h1>{heading}</h1><p>{title}</p></section>{"".join(sections)}</main>
+</body></html>
+"""
+
+
 def render_reports(analysis: dict, manifest: dict, base: Path, *, allowed_unverified=(),
-                   markdown_name: str | None = None) -> tuple[str, str]:
-    """Return standalone HTML and the Markdown history for a single verification pass."""
+                   markdown_name: str | None = None, report_name: str | None = None,
+                   evidence_name: str | None = None) -> tuple[str, str, str | None]:
+    """Return the impact report, Markdown history and optional evidence view from one verification pass."""
     if not isinstance(analysis, dict) or not isinstance(manifest, dict):
         raise ValueError("Analysis and manifest must be JSON objects")
     for key in ("title", "summary", "request", "baseline", "coverage"):
@@ -393,7 +454,8 @@ def render_reports(analysis: dict, manifest: dict, base: Path, *, allowed_unveri
     cited = _citations(manifest, base, labels, allowed_unverified)
     if not cited and not limitations:
         raise ValueError("A report without evidence must explain its limitations")
-    rows, used = _findings(analysis, cited, limitations, labels)
+    rows, used, has_evidence_links = _findings(analysis, cited, limitations, labels,
+                                               evidence_name if report_name else None)
     if not analysis["findings"] and not limitations and not any(item.verified for item in cited.values()):
         raise ValueError("An assessment without findings or verified evidence must explain its limitations")
     diagram = analysis.get("diagram")
@@ -412,7 +474,8 @@ def render_reports(analysis: dict, manifest: dict, base: Path, *, allowed_unveri
     if limitations:
         listing = "".join(f"<li>{escape(text)}</li>" for text in limitations)
         context += f'<div><dt>{escape(labels["limitations"])}</dt><dd><ul>{listing}</ul></dd></div>'
-    extra = "".join(item.render_html(()) for key, item in cited.items() if key not in used)
+    unused_evidence = [item for key, item in cited.items() if key not in used]
+    extra = "".join(item.render_html(()) for item in unused_evidence)
     if extra:
         extra = f'<h3>{escape(labels["other"])}</h3>' + extra
     if markdown_name:
@@ -423,7 +486,8 @@ def render_reports(analysis: dict, manifest: dict, base: Path, *, allowed_unveri
     else:
         finding_action = f'<span class="hint">{escape(labels["hint"])}</span>' if analysis["findings"] else ""
     open_scope = "" if analysis["findings"] else " open"
-    style = "\n".join((ASSETS / sheet).read_text(encoding="utf-8") for sheet in ("report.css", "diagram.css"))
+    report_style = (ASSETS / "report.css").read_text(encoding="utf-8")
+    style = report_style + "\n" + (ASSETS / "diagram.css").read_text(encoding="utf-8")
     script = (ASSETS / "report.js").read_text(encoding="utf-8")
     title = escape(analysis["title"])
     html = f"""<!doctype html>
@@ -438,4 +502,7 @@ def render_reports(analysis: dict, manifest: dict, base: Path, *, allowed_unveri
 <details class="scope"{open_scope}><summary>{escape(labels["scope"])}</summary><dl>{context}</dl>{extra}</details></main>
 <script>{script}</script></body></html>
 """
-    return html, _markdown_report(analysis, cited, limitations, labels)
+    evidence_html = None
+    if has_evidence_links:
+        evidence_html = _evidence_report(analysis, cited, unused_evidence, labels, language, report_name, report_style)
+    return html, _markdown_report(analysis, cited, limitations, labels), evidence_html

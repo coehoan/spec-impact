@@ -110,6 +110,7 @@ class HtmlReportTests(unittest.TestCase):
         self.assertIn(f'href="{markdown.name}"', header)
         self.assertIn("View full evidence", header)
         self.assertEqual(report.parent / markdown_links[0]["href"], markdown)
+        self.assertNotIn("evidence_html", result)
         raw_text = "".join(page.words)
         for expected in (self.quote, "Allow 20 seconds.", "Reader worker", self.analysis["coverage"],
                          self.analysis["findings"][0]["check"], self.note.name, self.source.name):
@@ -229,6 +230,41 @@ class HtmlReportTests(unittest.TestCase):
             self.assertNotIn(text, html)
             self.assertIn(text, markdown)
         self.assertIn('**Lines to edit**\n\n- setting · L2, L4', markdown)
+
+    def test_links_to_the_matching_finding_in_a_companion_evidence_report(self):
+        change = self.analysis["findings"][0]
+        change["edit_lines"] = {"setting": [1]}
+        verify = {**change, "id": "consumer", "kind": "verify", "title": "Worker consumer",
+                  "evidence": ["setting", "policy"]}
+        del verify["edit_lines"]
+        self.analysis["findings"].append(verify)
+        self.analysis["diagram"]["nodes"].append({
+            "id": "consumer", "lane": "reader", "column": 1,
+            "label": "Consumer", "finding": "consumer",
+        })
+
+        result = self.save()
+        report = Path(result["report"])
+        markdown = Path(result["markdown"])
+        evidence = Path(result["evidence_html"])
+        html = report.read_text(encoding="utf-8")
+        change_markup, verify_markup = html.split('id="finding-consumer"', 1)
+        self.assertIn(f'href="{markdown.name}"', change_markup)
+        self.assertNotIn(f'{evidence.name}#', change_markup)
+        self.assertIn(f'href="{evidence.name}#evidence-consumer"', verify_markup)
+        self.assertNotIn("Allow 20 seconds.", html)
+
+        page = ReportPage(evidence.read_text(encoding="utf-8"))
+        ids = [attrs["id"] for _, attrs in page.elements if "id" in attrs]
+        self.assertEqual(ids.count("evidence-consumer"), 1)
+        self.assertIn(f'href="{report.name}"', evidence.read_text(encoding="utf-8"))
+        self.assertFalse(any(tag == "img" for tag, _ in page.elements))
+        block = evidence.read_text(encoding="utf-8").split('id="evidence-consumer"', 1)[1].split("</section>", 1)[0]
+        words = "".join(ReportPage(block).words)
+        for expected in ("Worker consumer", "Allow 20 seconds.", "reader/timeout.py · L1", self.quote):
+            self.assertIn(expected, words)
+        self.assertEqual(set(result["reports"]), {str(report), str(markdown), str(evidence)})
+        self.assertEqual(result["history"], [str(markdown)])
 
     def test_new_code_finding_has_insertion_instructions_without_a_snippet(self):
         self.analysis["findings"][0]["summary"] = "Add the new watchdog after the reader starts."

@@ -12,6 +12,9 @@ from uuid import uuid4
 
 
 REPORT_STEM_PATTERN = r"\d{8}T\d{12}Z-[0-9a-f]{32}"
+EVIDENCE_REPORT_SUFFIX = "-evidence.html"
+EVIDENCE_REPORT_PATTERN = REPORT_STEM_PATTERN + re.escape(EVIDENCE_REPORT_SUFFIX)
+REPORT_NAME_PATTERN = rf"{REPORT_STEM_PATTERN}\.(?:md|html)|{EVIDENCE_REPORT_PATTERN}"
 
 
 def _project_directory(workspace: Path) -> Path:
@@ -86,7 +89,7 @@ def _finish_pending_save(directory: Path) -> None:
     if reports is None:
         reports = {pending["report_name"]: pending["report"]}
     if not isinstance(reports, dict) or not reports or any(
-        not re.fullmatch(rf"{REPORT_STEM_PATTERN}\.(?:md|html)", name)
+        not re.fullmatch(REPORT_NAME_PATTERN, name)
         or not isinstance(contents, str)
         for name, contents in reports.items()
     ):
@@ -120,7 +123,8 @@ def _snapshot(directory: Path, *, initialized: bool = True) -> dict:
     record = json.dumps([architecture_hash, [path.name for path in reports]])
     markdown_stems = {path.stem for path in reports if path.suffix.lower() == ".md"}
     history = [str(path) for path in reports
-               if path.suffix.lower() == ".md" or path.stem not in markdown_stems]
+               if not re.fullmatch(EVIDENCE_REPORT_PATTERN, path.name)
+               and (path.suffix.lower() == ".md" or path.stem not in markdown_stems)]
     return {
         "directory": str(directory),
         "architecture": str(architecture) if has_architecture else None,
@@ -152,11 +156,13 @@ def new_report_stem() -> str:
 
 def publish_reports(
     workspace: Path, architecture: Path, expected_generation: str, *,
-    markdown: str, html: str | None = None, stem: str | None = None,
+    markdown: str, html: str | None = None, evidence_html: str | None = None, stem: str | None = None,
 ) -> dict:
     """Publish the analysis and its architecture update if the baseline still matches."""
     if stem is not None and not re.fullmatch(REPORT_STEM_PATTERN, stem):
         raise ValueError("Invalid report stem")
+    if evidence_html is not None and html is None:
+        raise ValueError("An evidence view requires an HTML report")
     directory = _project_directory(workspace)
     architecture_text = _read_draft(architecture)
     directory.mkdir(parents=True, exist_ok=True)
@@ -172,6 +178,11 @@ def publish_reports(
         if html is not None:
             name = f"{stem}.html"
             reports[name] = html
+        evidence_path = {}
+        if evidence_html is not None:
+            evidence_name = f"{stem}{EVIDENCE_REPORT_SUFFIX}"
+            reports[evidence_name] = evidence_html
+            evidence_path["evidence_html"] = str(directory / "reports" / evidence_name)
         pending = {"reports": reports, "architecture": architecture_text}
         _atomic_write(directory / ".pending", json.dumps(pending, ensure_ascii=False))
         _finish_pending_save(directory)
@@ -179,4 +190,5 @@ def publish_reports(
             **_snapshot(directory),
             "report": str(directory / "reports" / name),
             "markdown": str(directory / "reports" / markdown_name),
+            **evidence_path,
         }

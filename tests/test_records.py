@@ -84,7 +84,7 @@ except ValueError as error:
                          [outcome.stderr for outcome in outcomes])
         self.assertEqual(len(self.project_info(self.workspace)["reports"]), 1)
 
-    def test_process_death_between_reports_replays_both_formats_and_architecture(self):
+    def test_process_death_replays_all_outputs_and_architecture(self):
         baseline = self.project_info(self.workspace)
         code = """
 import os
@@ -101,7 +101,8 @@ os.replace = exit_after_publication
 workspace, report, architecture = (Path(value) for value in sys.argv[1:4])
 records.publish_reports(workspace, architecture, sys.argv[4],
                         markdown=report.read_bytes().decode("utf-8"),
-                        html="<!doctype html><title>Report</title>")
+                        html="<!doctype html><title>Report</title>",
+                        evidence_html="<!doctype html><title>Evidence</title>")
 """
         outcome = subprocess.run(
             [sys.executable, "-B", "-c", code, str(self.workspace), str(self.report),
@@ -115,9 +116,11 @@ records.publish_reports(workspace, architecture, sys.argv[4],
         self.assertNotEqual(resumed["generation"], baseline["generation"])
         markdown, = map(Path, resumed["history"])
         html = markdown.with_suffix(".html")
-        self.assertEqual(set(resumed["reports"]), {str(markdown), str(html)})
+        evidence = markdown.with_name(f"{markdown.stem}-evidence.html")
+        self.assertEqual(set(resumed["reports"]), {str(markdown), str(html), str(evidence)})
         self.assertEqual(markdown.read_bytes(), self.report.read_bytes())
         self.assertEqual(html.read_text(encoding="utf-8"), "<!doctype html><title>Report</title>")
+        self.assertEqual(evidence.read_text(encoding="utf-8"), "<!doctype html><title>Evidence</title>")
         self.assertEqual(Path(resumed["architecture"]).read_bytes(), self.architecture.read_bytes())
         self.assertEqual(self.project_info(self.workspace), resumed)
 
