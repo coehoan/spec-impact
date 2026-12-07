@@ -125,11 +125,27 @@ class HtmlReportTests(unittest.TestCase):
         self.assertIn("<pre><code>", snippet)
         document = html.split('data-evidence="policy"', 1)[1].split("</figure>", 1)[0]
         self.assertIn("<blockquote>Allow 20 seconds.</blockquote>", document)
+        self.assertIn("revision.txt · L1", document)
+        self.assertNotIn("SHA-256", document)
         for tag, attrs in page.elements:
             if tag in ("script", "img", "iframe", "link"):
                 self.assertFalse(attrs.get("src") or attrs.get("href"), attrs)
         self.assertIn(str(report), self.cli("project", self.workspace)["reports"])
         self.assertEqual(list(self.workspace.iterdir()), [self.source])
+
+    def test_shows_the_original_request_once_and_preserves_its_citation(self):
+        self.analysis["request"] = "Allow\n20 seconds."
+        saved = self.save()
+        html = Path(saved["report"]).read_text(encoding="utf-8")
+        markdown = Path(saved["markdown"]).read_text(encoding="utf-8")
+        visible_text = " ".join("".join(ReportPage(html).words).split())
+        self.assertEqual(visible_text.count("Allow 20 seconds."), 1)
+        citation = html.split('data-evidence="policy"', 1)[1].split("</figure>", 1)[0]
+        self.assertIn("revision.txt · L1", citation)
+        self.assertIn("Excerpt verified", citation)
+        self.assertIn('~~~\nAllow 20 seconds.\n~~~', markdown)
+        self.assertIn(self.manifest["evidence"][1]["sha256"], markdown)
+        self.assertIn('{"start": 1, "end": 1}', markdown)
 
     def test_save_returns_mismatch_and_publishes_only_the_revised_analysis(self):
         self.analysis["findings"][0]["edit_lines"] = {"setting": [1]}
@@ -358,11 +374,16 @@ class HtmlReportTests(unittest.TestCase):
         self.analysis["findings"][0]["evidence"].extend(["original", "revised"])
         saved = self.save()
         html = Path(saved["report"]).read_text(encoding="utf-8")
+        evidence_html = Path(saved["evidence_html"]).read_text(encoding="utf-8")
         markdown = Path(saved["markdown"]).read_text(encoding="utf-8")
         for citation, cell_range in zip(citations, ("A2:B2", "A4:B4"), strict=True):
-            for item in (citation["sha256"], cell_range, self.manifest["sources"][citation["source"]]):
+            filename = self.manifest["sources"][citation["source"]]
+            for item in (citation["sha256"], cell_range, filename):
                 self.assertNotIn(item, html)
                 self.assertIn(item, markdown)
+            self.assertIn(f"{filename} · Sheet Limits · {cell_range}", evidence_html)
+            self.assertNotIn(citation["sha256"], evidence_html)
+            self.assertNotIn('"range":', evidence_html)
             block = markdown.split(f"### {citation['id']}\n", 1)[1].split("\n### ", 1)[0]
             self.assertIn("Excerpt verified", block)
 

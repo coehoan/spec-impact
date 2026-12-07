@@ -19,6 +19,7 @@ DOCUMENT_EXTENSIONS = {
     ".md", ".markdown", ".txt", ".text", ".rst", ".adoc", ".pdf", ".doc", ".docx",
     ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".rtf",
 }
+DOCUMENT_LOCATION_FIELDS = ("sheet", "page", "slide", "group", "shape", "heading", "paragraph", "table", "row", "column")
 LABELS = {
     "en": {
         "report": "Change impact report", "diagram": "Impact diagram", "legend": "Diagram legend",
@@ -34,6 +35,9 @@ LABELS = {
         "recheck": "Reassessment required", "recheck_edit_location": "Edit location still unconfirmed",
         "show_code": "Show code", "hide_code": "Hide code",
         "edit_line": "Line to edit", "edit_lines": "Lines to edit",
+        "location_sheet": "Sheet", "location_page": "Page", "location_slide": "Slide", "location_group": "Group",
+        "location_shape": "Shape", "location_heading": "Heading", "location_paragraph": "Paragraph",
+        "location_table": "Table", "location_row": "Row", "location_column": "Column",
         "no_findings": "No findings recorded.", "visible": "Visible findings",
     },
     "ko": {
@@ -50,6 +54,9 @@ LABELS = {
         "recheck": "판단 재확인 필요", "recheck_edit_location": "수정 위치를 확인하지 못했습니다",
         "show_code": "코드 보기", "hide_code": "코드 접기",
         "edit_line": "수정할 줄", "edit_lines": "수정할 줄",
+        "location_sheet": "시트", "location_page": "페이지", "location_slide": "슬라이드", "location_group": "그룹",
+        "location_shape": "도형", "location_heading": "제목", "location_paragraph": "문단",
+        "location_table": "표", "location_row": "행", "location_column": "열",
         "no_findings": "기록된 영향 항목이 없습니다.", "visible": "표시된 항목",
     },
 }
@@ -95,6 +102,25 @@ def _source_link(location, uri):
     return text
 
 
+def _document_location(filename, locator, labels):
+    if not isinstance(locator, dict):
+        return filename
+    parts = [filename]
+    for key in DOCUMENT_LOCATION_FIELDS:
+        value = locator.get(key)
+        if key == "group" and isinstance(value, list) and all(type(number) is int for number in value):
+            value = " › ".join(map(str, value))
+        if type(value) in (str, int) and value:
+            parts.append(f'{labels[f"location_{key}"]} {value}')
+    cell_range = locator.get("range")
+    if isinstance(cell_range, str) and cell_range:
+        parts.append(cell_range)
+    start, end = locator.get("start"), locator.get("end")
+    if type(start) is int and type(end) is int and 1 <= start <= end:
+        parts.append(f"L{start}" if start == end else f"L{start}–L{end}")
+    return " · ".join(parts)
+
+
 @dataclass(frozen=True)
 class Citation:
     render_html: Callable[[tuple[int, ...]], str]
@@ -125,13 +151,14 @@ def _code_disclosure(excerpt, location, status, labels):
     )
 
 
-def _cite(entry, result, manifest, base, labels):
+def _cite(entry, result, manifest, base, labels, original_request):
     verified = result["status"] == "verified"
     kind = entry["kind"]
     metadata = ""
     uri = None
     code_span = None
     edit_location = None
+    caption_location = ""
     if kind == "code":
         root = entry.get("root", "?")
         relative = entry.get("path", "?")
@@ -155,23 +182,25 @@ def _cite(entry, result, manifest, base, labels):
         declared = manifest.get("sources", {})
         filename = declared.get(source) if isinstance(declared, dict) and isinstance(source, str) else None
         location = f"{source} · {filename}" if isinstance(filename, str) else str(source)
-        locator = json.dumps(entry.get("locator"), ensure_ascii=False, separators=(", ", ": "))
+        locator = entry.get("locator")
+        locator_json = json.dumps(locator, ensure_ascii=False, separators=(", ", ": "))
         fingerprint = str(entry.get("sha256", "?"))
-        metadata = f"{locator} · SHA-256 {fingerprint}"
+        metadata = f"{locator_json} · SHA-256 {fingerprint}"
         if verified:
             uri = _file_uri(declared_path(manifest, "sources", source, base))
+        display_name = Path(filename).name if isinstance(filename, str) else ""
+        caption_location = _source_link(_document_location(display_name or str(source), locator, labels), uri)
         excerpt = f'<blockquote>{escape(entry["quote"])}</blockquote>'
+        repeats_request = " ".join(entry["quote"].split()) == original_request
     status = "verified" if verified else "unverified"
     caption = entry.get("title") or entry["id"]
     verdict = labels[status]
     if not verified:
         verdict += " · " + result["reason"]
-    metadata_html = f'<span class="source-meta">{escape(metadata)}</span>' if metadata else ""
     status_html = f'<span class="citation-status {status}">{escape(verdict)}</span>'
-    caption_location = "" if kind == "code" else _source_link(location, uri)
     opening = (
         f'<figure class="citation" data-evidence="{escape(entry["id"])}" data-status="{status}">'
-        f'<figcaption><span>{escape(caption)}</span>{caption_location}</figcaption>{metadata_html}'
+        f'<figcaption><span>{escape(caption)}</span>{caption_location}</figcaption>'
     )
     if kind == "code":
         full_location = _source_link(location, uri)
@@ -196,7 +225,7 @@ def _cite(entry, result, manifest, base, labels):
             source = _source_link(f"{source_file} · {numbers}", uri)
             body = _code_disclosure(snippet, source, status_html, labels)
         else:
-            body = excerpt + status_html
+            body = status_html if repeats_request else excerpt + status_html
         return opening + body + "</figure>"
 
     heading = f'{entry["id"]} · {caption}' if caption != entry["id"] else caption
@@ -205,7 +234,7 @@ def _cite(entry, result, manifest, base, labels):
     return Citation(render_html, markdown, full_html, verified, code_span, edit_location)
 
 
-def _citations(manifest, base, labels, allowed_unverified):
+def _citations(manifest, base, labels, allowed_unverified, original_request):
     entries = _list(manifest.get("evidence"), "manifest.evidence")
     ids = set()
     for entry in entries:
@@ -230,7 +259,8 @@ def _citations(manifest, base, labels, allowed_unverified):
                      and item["id"] not in allowed_unverified]
     if needs_recheck:
         raise UnverifiedEvidenceError(needs_recheck)
-    return {e["id"]: _cite(e, r, manifest, base, labels) for e, r in zip(entries, results, strict=True)}
+    return {e["id"]: _cite(e, r, manifest, base, labels, original_request)
+            for e, r in zip(entries, results, strict=True)}
 
 
 def _edit_lines(item, cited):
@@ -451,7 +481,8 @@ def render_reports(analysis: dict, manifest: dict, base: Path, *, allowed_unveri
         required_text(analysis, key)
     language, labels = _labels(analysis)
     limitations = _text_list(analysis.get("limitations", []), "limitations")
-    cited = _citations(manifest, base, labels, allowed_unverified)
+    original_request = " ".join(analysis["request"].split())
+    cited = _citations(manifest, base, labels, allowed_unverified, original_request)
     if not cited and not limitations:
         raise ValueError("A report without evidence must explain its limitations")
     rows, used, has_evidence_links = _findings(analysis, cited, limitations, labels,

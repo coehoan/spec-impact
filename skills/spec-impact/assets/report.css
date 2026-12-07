@@ -55,7 +55,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .body p, .scope dd { font-size: 15px; white-space: pre-line; }
 .citation { border-left: 2px solid #a4b8e4; margin: 14px 0; padding-left: 12px; min-width: 0; }
 .citation figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 15px; color: var(--muted); font-size: 13px; }
-.source-meta, .citation-status { display: block; color: var(--muted); font-size: 12px; }
+.citation-status { display: block; color: var(--muted); font-size: 12px; }
 .unverified { color: #8b411b; }
 .code-excerpt > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; width: fit-content; cursor: pointer; list-style: none; }
 .code-excerpt > summary::-webkit-details-marker { display: none; }

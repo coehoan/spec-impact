@@ -36,6 +36,8 @@ Write declarative findings in the report language for internal review. Leave eff
 
 The HTML shows verified code lines marked for editing in that finding. Select **Show code** to see those lines and the source link. Open the companion Markdown from **View full evidence** next to the findings heading. When a finding cites further evidence, **View finding evidence** jumps to its excerpts in the evidence view. Keep a run's report files together so both links can resolve. The helper checks every citation, and the Markdown report retains the full excerpts, including supporting code and document evidence. The HTML keeps the analysis, verification steps, and citation warnings. The request and scope section carries the original request.
 
+The HTML identifies document citations by filename and a readable location, such as a sheet and cell range. When an excerpt repeats the original request, the impact report shows the request once and keeps the source reference. The Markdown retains document fingerprints and complete extraction locators.
+
 ## Analysis JSON
 
 Write the prose and graph labels in the report language. The example below uses the code evidence ID `e1` and the requirement ID `d1` from the [manifest example](evidence-format.md). For a real analysis, supply the actual components, citations, repository revision and working tree state.
