@@ -77,7 +77,7 @@ class HtmlReportTests(unittest.TestCase):
         self.assertEqual(completed.returncode, status, completed.stderr + completed.stdout)
         return json.loads(completed.stderr if status else completed.stdout)
 
-    def save(self, status=0):
+    def save(self, *options, status=0):
         model = self.scratch / "analysis.json"
         evidence = self.scratch / "manifest.json"
         arch = self.scratch / "arch.md"
@@ -87,7 +87,7 @@ class HtmlReportTests(unittest.TestCase):
         info = self.cli("project", self.workspace)
         return self.cli("save", self.workspace, "--analysis", model, "--manifest", evidence,
                         "--architecture", arch, "--expected-generation", info["generation"],
-                        status=status)
+                        *options, status=status)
 
     def test_publishes_a_linked_offline_report_and_embeds_exact_source_text(self):
         self.analysis["findings"][0]["edit_lines"] = {"setting": [1]}
@@ -122,19 +122,75 @@ class HtmlReportTests(unittest.TestCase):
         self.assertIn(str(report), self.cli("project", self.workspace)["reports"])
         self.assertEqual(list(self.workspace.iterdir()), [self.source])
 
-    def test_save_rechecks_modified_source_and_displays_mismatch(self):
+    def test_save_returns_mismatch_and_publishes_only_the_revised_analysis(self):
         self.analysis["findings"][0]["edit_lines"] = {"setting": [1]}
-        self.source.write_text("timeout = 90\n", encoding="utf-8")
+        self.source.write_text("# Reader settings\ntimeout = 15\n", encoding="utf-8")
+        before = self.cli("project", self.workspace)
+        stale = self.save(status=1)
+        mismatch, = stale["results"]
+        self.assertEqual(mismatch["id"], "setting")
+        self.assertIn("quote does not match", mismatch["reason"])
+        self.assertEqual(self.cli("project", self.workspace), before)
+
+        self.manifest["evidence"][0].update(start=2, end=2, quote="timeout = 15")
+        self.analysis["findings"][0].update(reason="The current timeout is 15 seconds.",
+                                            edit_lines={"setting": [2]})
         result = self.save()
+        for report in (result["report"], result["markdown"]):
+            output = Path(report).read_text(encoding="utf-8")
+            self.assertIn("The current timeout is 15 seconds.", output)
+            self.assertIn("timeout = 15", output)
+            self.assertIn("L2", output)
+            self.assertNotIn("Reassessment required", output)
+
+    def test_unresolved_edit_requires_reassessment_but_stale_support_does_not(self):
+        self.analysis["language"] = "ko"
+        self.analysis["findings"][0].update(
+            reason="최신 코드에서 설정을 찾을 수 없습니다.", edit_lines={"setting": [1]})
+        self.analysis["findings"].append({
+            "id": "other", "title": "다른 경로", "kind": "change", "summary": "별도 설정 수정",
+            "reason": "별도 설정을 사용합니다.", "check": "별도 설정의 동작을 확인합니다.",
+            "evidence": ["other-setting", "setting"], "edit_lines": {"other-setting": [1]},
+        })
+        self.analysis["diagram"]["nodes"].append({
+            "id": "other", "lane": "reader", "column": 1, "label": "다른 경로", "finding": "other",
+        })
+        (self.workspace / "other.py").write_text("other_timeout = 10\n", encoding="utf-8")
+        self.manifest["evidence"].append({
+            "id": "other-setting", "kind": "code", "root": "reader", "path": "other.py",
+            "start": 1, "end": 1, "quote": "other_timeout = 10",
+        })
+        self.source.write_text("use_runtime_settings()\n", encoding="utf-8")
+        result = self.save("--allow-unverified", "setting")
         html = Path(result["report"]).read_text(encoding="utf-8")
         page = ReportPage(html)
-        self.assertNotIn('class="line edit-line"', html)
-        self.assertIn("Excerpt unverified · 1", "".join(page.words))
-        self.assertNotIn('<details class="code-excerpt">', html)
-        self.assertIn("Excerpt unverified · quote does not match",
-                      Path(result["markdown"]).read_text(encoding="utf-8"))
+        self.assertIn("원문 미검증 · 1", "".join(page.words))
+        self.assertNotIn('data-evidence="setting"', html)
+        self.assertIn('data-evidence="other-setting"', html)
+        markdown = Path(result["markdown"]).read_text(encoding="utf-8")
+        self.assertIn("원문 미검증 · quote does not match", markdown)
+        for report in (html, markdown):
+            self.assertEqual(report.count("판단 재확인 필요"), 1)
+            self.assertIn("reader/timeout.py · L1", report)
         self.assertFalse(any(attrs.get("href", "").endswith("/timeout.py")
                              for _, attrs in page.elements))
+
+        # An acknowledgement for the first mismatch cannot waive a new one.
+        self.note.write_text("Allow 30 seconds.\n", encoding="utf-8")
+        before = self.cli("project", self.workspace)
+        stale = self.save("--allow-unverified", "setting", status=1)
+        self.assertEqual([item["id"] for item in stale["results"]], ["policy"])
+        self.assertEqual(self.cli("project", self.workspace), before)
+
+    def test_marks_unconfirmed_behavior_even_without_selected_edit_lines(self):
+        reason = "The active timeout is selected by deployment configuration we could not read."
+        self.analysis["findings"][0].update(kind="verify", recheck_reason=reason)
+        self.source.write_text("use_runtime_settings()\n", encoding="utf-8")
+        result = self.save("--allow-unverified", "setting")
+        for report in (result["report"], result["markdown"]):
+            output = Path(report).read_text(encoding="utf-8")
+            self.assertIn("Reassessment required", output)
+            self.assertIn(reason, output)
 
     def test_html_shows_only_edit_lines_and_markdown_keeps_all_code_evidence(self):
         excerpt = f"worker = Reader()\n{self.quote}\nworker.start()\nworker.track_timeout()"

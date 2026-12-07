@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-from evidence import declared_path, lines, required_text, verify_manifest
+from evidence import UnverifiedEvidenceError, declared_path, lines, required_text, verify_manifest
 from report_diagram import render_diagram
 
 
@@ -29,6 +29,7 @@ LABELS = {
         "baseline": "Baseline", "coverage": "Coverage", "limitations": "Limitations",
         "other": "Additional source evidence", "evidence": "Source evidence", "verified": "Excerpt verified",
         "unverified": "Excerpt unverified", "no_citations": "No source excerpt was available.",
+        "recheck": "Reassessment required", "recheck_edit_location": "Edit location still unconfirmed",
         "show_code": "Show code", "hide_code": "Hide code",
         "edit_line": "Line to edit", "edit_lines": "Lines to edit",
         "no_findings": "No findings recorded.", "visible": "Visible findings",
@@ -42,6 +43,7 @@ LABELS = {
         "baseline": "분석 기준", "coverage": "분석 범위", "limitations": "확인하지 못한 범위",
         "other": "추가 참고 근거", "evidence": "출처 근거", "verified": "원문 일치", "unverified": "원문 미검증",
         "no_citations": "인용할 원문을 확보하지 못했습니다.",
+        "recheck": "판단 재확인 필요", "recheck_edit_location": "수정 위치를 확인하지 못했습니다",
         "show_code": "코드 보기", "hide_code": "코드 접기",
         "edit_line": "수정할 줄", "edit_lines": "수정할 줄",
         "no_findings": "기록된 영향 항목이 없습니다.", "visible": "표시된 항목",
@@ -95,6 +97,7 @@ class Citation:
     markdown: str
     verified: bool
     code_span: range | None
+    edit_location: str | None
 
 
 def _md_text(text):
@@ -123,6 +126,7 @@ def _cite(entry, result, manifest, base, labels):
     metadata = ""
     uri = None
     code_span = None
+    edit_location = None
     if kind == "code":
         root = entry.get("root", "?")
         relative = entry.get("path", "?")
@@ -133,6 +137,8 @@ def _cite(entry, result, manifest, base, labels):
             location += f" · L{start}" + (f"–L{end}" if end != start else "")
             if 1 <= start <= end:
                 code_span = range(start, end + 1)
+        if isinstance(relative, str) and Path(relative).suffix.lower() not in DOCUMENT_EXTENSIONS:
+            edit_location = location
         if verified:
             root_path = declared_path(manifest, "roots", root, base)
             path = (root_path / relative).resolve()
@@ -165,7 +171,7 @@ def _cite(entry, result, manifest, base, labels):
 
     def render_html(edit_lines):
         if kind == "code":
-            if not verified or not edit_lines or Path(relative).suffix.lower() in DOCUMENT_EXTENSIONS:
+            if not verified or not edit_lines or edit_location is None:
                 return ""
             title = escape(labels["edit_line"])
             numbered = "".join(
@@ -184,10 +190,10 @@ def _cite(entry, result, manifest, base, labels):
     heading = f'{entry["id"]} · {caption}' if caption != entry["id"] else caption
     description = "\n\n".join(_md_text(part) for part in (location, metadata, verdict) if part)
     markdown = f"### {_md_text(heading)}\n\n{description}\n\n{_md_excerpt(entry['quote'])}"
-    return Citation(render_html, markdown, verified, code_span)
+    return Citation(render_html, markdown, verified, code_span, edit_location)
 
 
-def _citations(manifest, base, labels):
+def _citations(manifest, base, labels, allowed_unverified):
     entries = _list(manifest.get("evidence"), "manifest.evidence")
     ids = set()
     for entry in entries:
@@ -202,9 +208,16 @@ def _citations(manifest, base, labels):
         required_text(entry, "quote")
         if "title" in entry:
             required_text(entry, "title")
+    unknown = set(allowed_unverified) - ids
+    if unknown:
+        raise ValueError(f"Cannot allow unknown evidence IDs: {', '.join(sorted(unknown))}")
     if not entries:
         return {}
     results = verify_manifest(manifest, base)["results"]
+    needs_recheck = [item for item in results if item["status"] != "verified"
+                     and item["id"] not in allowed_unverified]
+    if needs_recheck:
+        raise UnverifiedEvidenceError(needs_recheck)
     return {e["id"]: _cite(e, r, manifest, base, labels) for e, r in zip(entries, results, strict=True)}
 
 
@@ -230,6 +243,14 @@ def _edit_lines(item, cited):
     return checked
 
 
+def _recheck_reason(item, cited, labels):
+    if "recheck_reason" in item:
+        return required_text(item, "recheck_reason")
+    locations = [cited[key].edit_location for key in item.get("edit_lines", {})
+                 if not cited[key].verified and cited[key].edit_location]
+    return " · ".join([labels["recheck_edit_location"], *locations]) if locations else ""
+
+
 def _finding(item, cited, labels, work_types):
     refs = item["evidence"]
     if len(refs) != len(set(refs)):
@@ -240,7 +261,13 @@ def _finding(item, cited, labels, work_types):
     edit_lines = _edit_lines(item, cited)
     evidence = "".join(cited[key].render_html(edit_lines[key]) for key in refs if key in edit_lines)
     unresolved = sum(not cited[key].verified for key in refs)
-    warning = f'<small class="unverified">{escape(labels["unverified"])} · {unresolved}</small>' if unresolved else ""
+    recheck = _recheck_reason(item, cited, labels)
+    warning, recheck_detail = "", ""
+    if recheck:
+        warning = f'<small class="unverified"><strong>{escape(labels["recheck"])}</strong></small>'
+        recheck_detail = f'<p class="unverified">{escape(recheck)}</p>'
+    elif unresolved:
+        warning = f'<small class="unverified">{escape(labels["unverified"])} · {unresolved}</small>'
     if not refs:
         evidence = f'<p class="unverified">{escape(labels["no_citations"])}</p>'
     kind = item["kind"]
@@ -253,7 +280,8 @@ def _finding(item, cited, labels, work_types):
         f'<span class="status {kind}">{escape(labels[kind])}</span><span class="location">'
         f'{title}<span>{escape(item["summary"])}</span>{warning}</span>'
         '<span class="expand" aria-hidden="true"></span></summary><div class="body">'
-        f'<p>{escape(item["reason"])}</p>{evidence}<p class="check"><strong>{escape(labels["check"])}</strong>'
+        f'{recheck_detail}<p>{escape(item["reason"])}</p>{evidence}'
+        f'<p class="check"><strong>{escape(labels["check"])}</strong>'
         f'{escape(item["check"])}</p></div></details>'
     )
 
@@ -329,8 +357,11 @@ def _markdown_report(analysis, cited, limitations, labels):
         blocks.append(_md_text(labels["no_findings"]))
     for item in analysis["findings"]:
         heading = " · ".join([item["title"], labels[item["kind"]], *item.get("work_types", [])])
+        blocks.append(f"### {_md_text(heading)}")
+        recheck = _recheck_reason(item, cited, labels)
+        if recheck:
+            blocks.append(f"**{_md_text(labels['recheck'])}**\n\n{_md_text(recheck)}")
         blocks.extend((
-            f"### {_md_text(heading)}",
             _md_text(item["summary"]),
             _md_text(item["reason"]),
             f"**{_md_text(labels['check'])}**\n\n{_md_text(item['check'])}",
@@ -348,7 +379,7 @@ def _markdown_report(analysis, cited, limitations, labels):
     return "\n\n".join(blocks) + "\n"
 
 
-def render_reports(analysis: dict, manifest: dict, base: Path) -> tuple[str, str]:
+def render_reports(analysis: dict, manifest: dict, base: Path, *, allowed_unverified=()) -> tuple[str, str]:
     """Return standalone HTML and the Markdown history for a single verification pass."""
     if not isinstance(analysis, dict) or not isinstance(manifest, dict):
         raise ValueError("Analysis and manifest must be JSON objects")
@@ -356,7 +387,7 @@ def render_reports(analysis: dict, manifest: dict, base: Path) -> tuple[str, str
         required_text(analysis, key)
     language, labels = _labels(analysis)
     limitations = _text_list(analysis.get("limitations", []), "limitations")
-    cited = _citations(manifest, base, labels)
+    cited = _citations(manifest, base, labels, allowed_unverified)
     if not cited and not limitations:
         raise ValueError("A report without evidence must explain its limitations")
     rows, used = _findings(analysis, cited, limitations, labels)

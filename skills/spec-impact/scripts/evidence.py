@@ -4,6 +4,12 @@ from collections import Counter
 from pathlib import Path, PureWindowsPath
 
 
+class UnverifiedEvidenceError(ValueError):
+    def __init__(self, results):
+        super().__init__("Recheck the unverified evidence and update the analysis before saving.")
+        self.results = results
+
+
 def required_text(mapping: dict, field: str) -> str:
     value = mapping.get(field)
     if not isinstance(value, str) or not value.strip():
