@@ -264,6 +264,10 @@ class HtmlReportTests(unittest.TestCase):
         markdown = Path(result["markdown"])
         evidence = Path(result["evidence_html"])
         html = report.read_text(encoding="utf-8")
+        filters = [(attrs["data-filter"], attrs["aria-pressed"]) for tag, attrs in ReportPage(html).elements
+                   if tag == "button" and "data-filter" in attrs]
+        self.assertEqual(filters, [("all", "true"), ("change", "false"), ("verify", "false")])
+        self.assertIn("All<b>2</b>", html)
         change_markup, verify_markup = html.split('id="finding-consumer"', 1)
         self.assertIn(f'href="{markdown.name}"', change_markup)
         self.assertNotIn(f'{evidence.name}#', change_markup)

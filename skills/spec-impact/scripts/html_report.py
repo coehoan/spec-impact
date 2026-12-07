@@ -375,10 +375,11 @@ def _findings(analysis, cited, limitations, labels, evidence_name):
         return f'<p class="empty">{escape(labels["no_findings"])}</p>', used_evidence, False
     buttons = []
     for kind in ("all", *KINDS):
+        if not counts[kind]:
+            continue
         pressed = "true" if kind == "all" else "false"
-        disabled = " disabled" if not counts[kind] else ""
         buttons.append(
-            f'<button type="button" data-filter="{kind}" aria-pressed="{pressed}"{disabled}>'
+            f'<button type="button" data-filter="{kind}" aria-pressed="{pressed}">'
             f'{escape(labels[kind])}<b>{counts[kind]}</b></button>'
         )
     return (
