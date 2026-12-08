@@ -149,12 +149,12 @@ def _md_excerpt(text):
     return f"{fence}\n{text}{newline}{fence}"
 
 
-def _code_disclosure(excerpt, location, status, labels):
+def _code_disclosure(body, labels, *, status=""):
     return (
         '<details class="code-excerpt"><summary><span class="code-toggle">'
         f'<span class="show-code">{escape(labels["show_code"])}</span>'
         f'<span class="hide-code">{escape(labels["hide_code"])}</span>'
-        f'</span>{status}</summary><div class="code-location">{location}</div>{excerpt}</details>'
+        f'</span>{status}</summary>{body}</details>'
     )
 
 
@@ -212,7 +212,8 @@ def _cite(entry, result, manifest, base, labels, original_request):
     if kind == "code":
         full_location = _source_link(location, uri)
         code_text = "\n".join(code)
-        full_excerpt = f'<div class="code-location">{full_location}</div><pre><code>{code_text}</code></pre>'
+        disclosure = _code_disclosure(f"<pre><code>{code_text}</code></pre>", labels)
+        full_excerpt = f'<div class="code-location">{full_location}</div>{disclosure}'
     else:
         full_excerpt = excerpt
     full_html = opening + status_html + full_excerpt + "</figure>"
@@ -230,7 +231,7 @@ def _cite(entry, result, manifest, base, labels, original_request):
             snippet = f'<pre><code>{numbered}</code></pre>'
             numbers = ", ".join(f"L{number}" for number in edit_lines)
             source = _source_link(f"{source_file} · {numbers}", uri)
-            body = _code_disclosure(snippet, source, status_html, labels)
+            body = _code_disclosure(f'<div class="code-location">{source}</div>{snippet}', labels, status=status_html)
         else:
             body = status_html if repeats_request else excerpt + status_html
         return opening + body + "</figure>"

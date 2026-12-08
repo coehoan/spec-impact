@@ -283,6 +283,18 @@ class HtmlReportTests(unittest.TestCase):
         words = "".join(ReportPage(block).words)
         for expected in ("Worker consumer", "Allow 20 seconds.", "reader/timeout.py · L1", self.quote):
             self.assertIn(expected, words)
+        code = block.split('data-evidence="setting"', 1)[1].split("</figure>", 1)[0]
+        metadata, disclosure = code.split('<details class="code-excerpt">', 1)
+        summary, excerpt = disclosure.split("</summary>", 1)
+        self.assertIn("reader/timeout.py · L1", metadata)
+        self.assertIn("Excerpt verified", metadata)
+        self.assertIn("Show code", summary)
+        self.assertIn("Hide code", summary)
+        self.assertTrue(excerpt.startswith("<pre><code>"))
+        self.assertTrue(excerpt.endswith("</code></pre></details>"))
+        policy = block.split('data-evidence="policy"', 1)[1].split("</figure>", 1)[0]
+        self.assertIn("<blockquote>Allow 20 seconds.</blockquote>", policy)
+        self.assertNotIn("<details", policy)
         self.assertEqual(set(result["reports"]), {str(report), str(markdown), str(evidence)})
         self.assertEqual(result["history"], [str(markdown)])
 
